@@ -137,4 +137,9 @@ var ErrUserAlreadyExists = errors.New("user exists")
 
 - break usecases: when the usecases gets too large, there may be sign it could be composed of unrelated usecases. We can apply the break pattern and separate unrelated usecases
 - group usecase: the opposite of break, we group related usecases, e.g. login and register under AuthenticationUsecase. CRUD under manage entity.
-- 
+
+## Dont's
+
+Do not create generic usecases like `UserUsecase`. Creating individual usecases like `CreateUser`, `GetUser` is too wasteful too. Instead, create logical group, e.g. `ManageUserUseCase` handles CRUD, `AuthUseCase` does `Login`, `Logout` and `Register`. `RagUseCase` does `Index` and `Search`.
+
+
