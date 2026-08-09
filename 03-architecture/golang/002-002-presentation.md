@@ -114,6 +114,12 @@ Register(reg, func (yt YourType) error {
 err := reg.Validate(typ)
 ```
 
-We are not going to use this. Instead, for each request defined, we will implement a `Valid` method that returns validation errors.
+We are not going to use this. Instead, for each request defined, we will implement a `Validate` method that returns validation errors.
 
+## Designing for multiple outputs
 
+Since this is the outermost layer of the architecture, it can define its own types or contract. The types will be converted to the respective usecase types. 
+
+We can also choose to define a common presenter types, so that all presenters can fulfil it. This simplifies certain logic, such as validation. Alternatively, we can just include the validation logic in the usecase.
+
+For simplification, when there is only one presenter, place it in presentation layer. Else, shift it to usecase.
