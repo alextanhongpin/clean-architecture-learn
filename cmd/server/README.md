@@ -25,7 +25,7 @@ data is lost when the process stops.
 ## Side Effects
 - Listens for HTTP connections on `ADDR`. `[main.go:run]`
 - Starts a goroutine that relays outbox events once a second until shutdown. `[main.go:relay]`
-- Prints confirmation tokens to stdout in plain text, in place of sending mail. Replace this before real use. `[main.go:sendMail]`
+- Prints confirmation tokens to stdout in plain text, in place of sending mail. Replace this before real use. `[main.go:main]` `[main.go:sendMail]`
 - Writes JSON logs to stderr. `[main.go:main]`
 
 ## Verification

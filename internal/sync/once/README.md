@@ -19,6 +19,7 @@ other package in this module imports it.
 - `fn` must not call `Do` with the same key on the same `Group`, directly or through another key's `fn`. It would wait for itself until the context passed to the inner call ends. `[once.go:Group.Do]`
 - `fn` runs even if the first caller's context has already ended, and that caller cannot return before `fn` does. `[once.go:Group.Do]`
 - Every caller gets the same value, not a deep copy. Do not modify a returned pointer, slice or map. `[once.go:Group.Do]`
+- A `Group` is safe for concurrent use. `[once.go:Group]`
 - Do not copy a `Group` after first use, because it contains a `sync.Map`. `[once.go:Group]`
 
 ## Side Effects
@@ -26,4 +27,6 @@ other package in this module imports it.
 - Runs `fn` in the first caller's goroutine and blocks other callers of the same key until it finishes or their context ends. `[once.go:Group.Do]`
 
 ## Verification
-- Run: `go test ./internal/sync/once/...`
+- Run: `go test -race ./internal/sync/once`
+- Benchmark: `go test -bench . -run '^$' ./internal/sync/once`
+- Usage example: `[once_test.go:ExampleGroup_Do]`

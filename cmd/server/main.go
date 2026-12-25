@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -25,13 +26,14 @@ func main() {
 	defer stop()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(ctx, logger, os.Getenv("ADDR")); err != nil {
+	if err := run(ctx, logger, os.Stdout, os.Getenv("ADDR")); err != nil {
 		logger.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, logger *slog.Logger, addr string) error {
+// run serves the API until ctx ends. It writes outgoing mail to mail.
+func run(ctx context.Context, logger *slog.Logger, mail io.Writer, addr string) error {
 	if addr == "" {
 		addr = "localhost:8080"
 	}
@@ -57,7 +59,7 @@ func run(ctx context.Context, logger *slog.Logger, addr string) error {
 	}
 	logger.Info("listening", "addr", ln.Addr().String())
 
-	go relay(ctx, logger, db)
+	go relay(ctx, logger, mail, db)
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
@@ -73,7 +75,8 @@ func run(ctx context.Context, logger *slog.Logger, addr string) error {
 }
 
 // relay delivers outbox events once a second until ctx ends.
-func relay(ctx context.Context, logger *slog.Logger, db *memory.DB) {
+func relay(ctx context.Context, logger *slog.Logger, mail io.Writer, db *memory.DB) {
+	send := func(ctx context.Context, event domain.Event) error { return sendMail(ctx, mail, event) }
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -81,18 +84,18 @@ func relay(ctx context.Context, logger *slog.Logger, db *memory.DB) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := db.Relay(ctx, sendMail); err != nil && !errors.Is(err, context.Canceled) {
+			if err := db.Relay(ctx, send); err != nil && !errors.Is(err, context.Canceled) {
 				logger.ErrorContext(ctx, "relay events", "error", err)
 			}
 		}
 	}
 }
 
-// sendMail stands in for a mail adapter by printing to stdout.
-func sendMail(_ context.Context, event domain.Event) error {
+// sendMail stands in for a mail adapter by printing to w.
+func sendMail(_ context.Context, w io.Writer, event domain.Event) error {
 	switch e := event.(type) {
 	case domain.UserRegistered:
-		_, err := fmt.Printf("to %s: your confirmation token is %s\n", e.Email, string(e.Token))
+		_, err := fmt.Fprintf(w, "to %s: your confirmation token is %s\n", e.Email, string(e.Token))
 		return err
 	case domain.EmailConfirmed:
 		return nil // Nobody needs to be told.

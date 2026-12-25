@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +22,7 @@ func TestRunDoesNotLogListeningWhenPortIsTaken(t *testing.T) {
 	defer func() { _ = taken.Close() }()
 
 	var logs strings.Builder
-	if err := run(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)), taken.Addr().String()); err == nil {
+	if err := run(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)), io.Discard, taken.Addr().String()); err == nil {
 		t.Error("run() = nil, want an error")
 	}
 	if strings.Contains(logs.String(), "listening") {
@@ -29,16 +31,57 @@ func TestRunDoesNotLogListeningWhenPortIsTaken(t *testing.T) {
 }
 
 func TestRunServesOnceListeningIsLogged(t *testing.T) {
+	url, _ := startServer(t)
+	call(t, http.MethodGet, url+"/users", "", http.StatusOK, nil)
+}
+
+func TestRegisterAndConfirm(t *testing.T) {
+	url, mail := startServer(t)
+
+	var registered struct{ ID string }
+	call(t, http.MethodPost, url+"/users", `{"name":"Ann","email":"ann@example.com"}`, http.StatusCreated, &registered)
+
+	var token string
+	if _, err := fmt.Fscanf(mail, "to ann@example.com: your confirmation token is %s\n", &token); err != nil {
+		t.Fatalf("read confirmation mail: %v", err)
+	}
+	call(t, http.MethodPost, url+"/confirmations", `{"token":"`+token+`"}`, http.StatusOK, nil)
+
+	type user struct {
+		ID, Name  string
+		Confirmed bool
+	}
+	var users []user
+	call(t, http.MethodGet, url+"/users", "", http.StatusOK, &users)
+	if want := []user{{ID: registered.ID, Name: "Ann", Confirmed: true}}; !slices.Equal(users, want) {
+		t.Errorf("GET /users = %+v, want %+v", users, want)
+	}
+}
+
+// startServer runs the server on a free port until the test ends. It returns the
+// base URL and the mail output, which ends if the server runs for too long.
+func startServer(t *testing.T) (url string, mail io.Reader) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	logs, w := io.Pipe()
+	logs, logWriter := io.Pipe()
+	mailReader, mailWriter := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := run(ctx, slog.New(slog.NewJSONHandler(w, nil)), "127.0.0.1:0")
-		w.CloseWithError(io.EOF)
+		err := run(ctx, slog.New(slog.NewJSONHandler(logWriter, nil)), mailWriter, "127.0.0.1:0")
+		_ = logWriter.Close()
+		_ = mailWriter.Close()
 		done <- err
 	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = mailReader.Close() // Releases the relay if nobody read the mail.
+		if err := <-done; err != nil {
+			t.Errorf("run() after shutdown = %v, want nil", err)
+		}
+	})
 
+	// Only the first line matters. Closing the pipe stops later logs from blocking.
+	defer func() { _ = logs.Close() }()
 	var line struct{ Msg, Addr string }
 	if err := json.NewDecoder(logs).Decode(&line); err != nil {
 		t.Fatal(err)
@@ -46,17 +89,32 @@ func TestRunServesOnceListeningIsLogged(t *testing.T) {
 	if line.Msg != "listening" {
 		t.Fatalf("first log line is %q, want listening", line.Msg)
 	}
-	res, err := http.Get("http://" + line.Addr + "/users")
+	return "http://" + line.Addr, mailReader
+}
+
+// call sends a request, checks the status and decodes the response into out,
+// unless out is nil.
+func call(t *testing.T, method, url, body string, wantStatus int, out any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		t.Errorf("GET /users = %d, want 200", res.StatusCode)
+	// A spare connection left in the client pool can delay shutdown by 5 seconds.
+	req.Close = true
+	client := &http.Client{Timeout: 5 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	cancel()
-	if err := <-done; err != nil {
-		t.Errorf("run() after shutdown = %v, want nil", err)
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != wantStatus {
+		t.Fatalf("%s %s = %d, want %d", method, url, res.StatusCode, wantStatus)
+	}
+	if out == nil {
+		return
+	}
+	if err := json.NewDecoder(res.Body).Decode(out); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -13,7 +13,8 @@ import (
 var ErrAborted = errors.New("once: function did not return")
 
 // Group runs one function per key. The zero value is ready to use. Results,
-// including errors, are kept for the lifetime of the Group.
+// including errors, are kept for the lifetime of the Group. A Group is safe for
+// concurrent use and must not be copied after first use.
 type Group[K comparable, V any] struct {
 	calls sync.Map // K -> *call[V]
 }
