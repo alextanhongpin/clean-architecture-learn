@@ -58,3 +58,23 @@ func TestRelayRetriesFailedEvent(t *testing.T) {
 		t.Errorf("delivered %v, want [1 2]", got)
 	}
 }
+
+func TestCreateUserKeepsExistingID(t *testing.T) {
+	db := new(memory.DB)
+	create := func(name string, email domain.Email) error {
+		return db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
+			return tx.CreateUser(ctx, domain.RestoreUser(domain.UserState{ID: "1", Name: name, Email: email}))
+		})
+	}
+	if err := create("Ann", "ann@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := create("Bob", "bob@example.com"); err == nil {
+		t.Error("CreateUser() accepted an ID that is already stored")
+	}
+	for user := range db.ListUsers(t.Context()) {
+		if user.Name != "Ann" {
+			t.Errorf("stored user was overwritten by %q", user.Name)
+		}
+	}
+}

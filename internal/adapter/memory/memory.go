@@ -6,6 +6,7 @@ package memory
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"iter"
 	"maps"
 	"slices"
@@ -107,9 +108,13 @@ func (db *DB) Relay(ctx context.Context, handle func(context.Context, domain.Eve
 	}
 }
 
-// CreateUser inserts a user, enforcing a unique email.
+// CreateUser inserts a user, enforcing a unique email and ID. A duplicate ID is
+// a bug in the caller, not a business rule, so it is not a domain error.
 func (tx *Tx) CreateUser(_ context.Context, user *domain.User) error {
 	row := user.State()
+	if _, ok := tx.users[row.ID]; ok {
+		return fmt.Errorf("memory: user ID %q already exists", row.ID)
+	}
 	for other := range maps.Values(tx.users) {
 		if other.Email == row.Email {
 			return domain.ErrEmailTaken

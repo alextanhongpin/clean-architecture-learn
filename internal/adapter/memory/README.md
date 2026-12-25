@@ -22,7 +22,7 @@ An in-process storage adapter, in the place a Postgres adapter would take. It st
 - Transactions run one at a time. `fn` must not call methods on the same `DB`, or it deadlocks. `[memory.go:DB.InTx]`
 - `DB` methods are safe for concurrent use. `Tx` has no locking of its own. `[memory.go:DB]` `[memory.go:Tx]`
 - `CreateUser` enforces unique emails; `UpdateUser` does not check them. `[memory.go:Tx.CreateUser]` `[memory.go:Tx.UpdateUser]`
-- `CreateUser` does not check the ID: a stored user with the same ID is overwritten. `[memory.go:Tx.CreateUser]`
+- `CreateUser` returns an error if the ID is already stored. It is not a domain error, so the API answers 500. `[memory.go:Tx.CreateUser]`
 - `UserByToken` with an empty token can return any confirmed user. The use case rejects empty tokens; other callers must do the same. `[memory.go:Tx.UserByToken]`
 - Do not keep a `Tx` after `fn` returns. After a commit it shares its map with the `DB`, so using it changes stored data without the lock. `[memory.go:DB.InTx]`
 - `InTx` checks the context once, before `fn` runs. If the context is cancelled later and `fn` returns nil, the transaction still commits. `[memory.go:DB.InTx]`

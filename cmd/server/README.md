@@ -18,7 +18,7 @@ data is lost when the process stops.
 - Request headers must arrive within 5 seconds. `[main.go:run]`
 - `sendMail` must handle every `domain.Event`; an unknown event returns an error and stays at the head of the outbox, blocking later events. `[main.go:sendMail]`
 - The use cases, the user list and the relay must share one `memory.DB`. Otherwise events are never delivered and lists stay empty. `[main.go:run]`
-- The `listening` log line does not mean the port is open. It is written before the bind result is known, so do not use it as a readiness signal. `[main.go:run]`
+- `listening` is logged only after the port is open, with the actual address. If the port cannot be opened, the server exits without logging it. `[main.go:run]`
 - A second Ctrl+C during shutdown does nothing. `[main.go:main]`
 - There is no TLS, authentication, or time limit on reading a request body or writing a response. Keep `ADDR` on localhost. `[main.go:run]`
 
@@ -29,7 +29,4 @@ data is lost when the process stops.
 - Writes JSON logs to stderr. `[main.go:main]`
 
 ## Verification
-This package has no tests.
-
-- Run: `go build -o /dev/null ./cmd/server`
-- Run: `go vet ./cmd/server`
+- Run: `go test ./cmd/server`

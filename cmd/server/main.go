@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -44,16 +45,22 @@ func run(ctx context.Context, logger *slog.Logger, addr string) error {
 	accounts := usecase.NewAccount(inTx, db)
 
 	srv := &http.Server{
-		Addr:              addr,
 		Handler:           controller.New(accounts, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
+	// Open the port before logging, so that "listening" is true and a taken port
+	// is reported at once.
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	logger.Info("listening", "addr", ln.Addr().String())
+
 	go relay(ctx, logger, db)
 
 	failed := make(chan error, 1)
-	go func() { failed <- srv.ListenAndServe() }()
-	logger.Info("listening", "addr", addr)
+	go func() { failed <- srv.Serve(ln) }()
 
 	select {
 	case err := <-failed:
