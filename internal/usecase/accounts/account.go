@@ -20,8 +20,8 @@ type AccountStore interface {
 	// UserByTokenHash returns accounts.ErrUserNotFound when no user has the hash.
 	// An empty hash means that there is no token, so it matches nobody.
 	UserByTokenHash(context.Context, accounts.TokenHash) (*accounts.User, error)
-	// UpdateUser saves a user that was loaded or created in this transaction. It
-	// returns accounts.ErrUserNotFound when the user does not exist.
+	// UpdateUser saves a user that was loaded or created in this transaction. Any
+	// other user is a bug in the caller and gets an error without a domain kind.
 	UpdateUser(context.Context, *accounts.User) error
 	// AppendEvents writes events to the outbox.
 	AppendEvents(context.Context, ...accounts.Event) error

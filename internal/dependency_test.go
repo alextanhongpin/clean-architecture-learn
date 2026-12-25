@@ -25,7 +25,12 @@ var allowed = map[string][]string{
 	"controller":            {"domain", "domain/accounts", "usecase/accounts"},
 	"adapter/mail":          {"domain", "domain/notifications", "usecase/notifications"},
 	"adapter/memory":        {"domain", "domain/accounts", "domain/notifications", "usecase/accounts", "usecase/notifications"},
+	"adapter/postgres":      {"domain", "domain/accounts", "domain/notifications", "usecase/accounts", "usecase/notifications", "github.com/lib/pq"},
 	"sync/once":             {},
+
+	// Helpers that only tests import.
+	"adapter/postgres/pgtest": {"adapter/postgres"},
+	"adapter/storagetest":     {"domain", "domain/accounts", "domain/notifications", "usecase/accounts", "usecase/notifications"},
 }
 
 // forbidden returns the imports that layer may not have.
@@ -54,6 +59,12 @@ func TestForbidden(t *testing.T) {
 		"inner layer":      {"usecase/accounts", root + "domain/accounts", false},
 		"outer layer":      {"domain/accounts", root + "usecase/accounts", true},
 		"third party":      {"domain/accounts", "github.com/lib/pq", true},
+
+		// Only the Postgres adapter may use the driver.
+		"driver in its adapter":      {"adapter/postgres", "github.com/lib/pq", false},
+		"driver in another adapter":  {"adapter/memory", "github.com/lib/pq", true},
+		"driver in the test helpers": {"adapter/postgres/pgtest", "github.com/lib/pq", true},
+		"another driver":             {"adapter/postgres", "github.com/jackc/pgx/v5", true},
 
 		// Features do not import each other, in either direction.
 		"accounts rules, notifications rules":       {"domain/accounts", root + "domain/notifications", true},

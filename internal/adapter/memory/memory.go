@@ -1,6 +1,6 @@
-// Package memory is an in-process storage adapter. It plays the role a
-// Postgres adapter would: it maps stored rows to domain types and storage
-// failures to domain errors.
+// Package memory is an in-process storage adapter. Like adapter/postgres, it
+// maps stored rows to domain types and storage failures to domain errors, and it
+// passes the same tests, in adapter/storagetest.
 package memory
 
 import (
@@ -45,10 +45,21 @@ type outboxRow struct {
 type Tx struct {
 	users  map[accounts.UserID]accounts.UserState
 	events []accounts.Event
+	seen   map[accounts.UserID]bool // Users loaded or created in this transaction.
+	err    error                    // The first error that a method returned.
+}
+
+// remember keeps the first error, so that InTx can refuse to commit after it.
+func (tx *Tx) remember(err *error) {
+	if tx.err == nil {
+		tx.err = *err
+	}
 }
 
 // InTx runs fn against a copy of the data and publishes the copy only if fn
-// returns nil. Transactions run one at a time, so fn must not call db's methods.
+// returns nil. If fn returns nil although a method of Tx returned an error, InTx
+// returns that error and publishes nothing, as Postgres would. Transactions run
+// one at a time, so fn must not call db's methods.
 func (db *DB) InTx(ctx context.Context, fn func(context.Context, *Tx) error) error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
@@ -56,12 +67,15 @@ func (db *DB) InTx(ctx context.Context, fn func(context.Context, *Tx) error) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	tx := &Tx{users: maps.Clone(db.users)}
+	tx := &Tx{users: maps.Clone(db.users), seen: make(map[accounts.UserID]bool)}
 	if tx.users == nil {
 		tx.users = make(map[accounts.UserID]accounts.UserState)
 	}
 	if err := fn(ctx, tx); err != nil {
 		return err
+	}
+	if tx.err != nil {
+		return tx.err
 	}
 	db.users = tx.users
 	for _, event := range tx.events {
@@ -170,7 +184,8 @@ func (db *DB) SaveNotification(ctx context.Context, n notifications.Notification
 
 // CreateUser inserts a user, enforcing a unique email and ID. A duplicate ID is
 // a bug in the caller, not a business rule, so it is not a domain error.
-func (tx *Tx) CreateUser(_ context.Context, user *accounts.User) error {
+func (tx *Tx) CreateUser(_ context.Context, user *accounts.User) (err error) {
+	defer tx.remember(&err)
 	row := user.State()
 	if _, ok := tx.users[row.ID]; ok {
 		return fmt.Errorf("memory: user ID %q already exists", row.ID)
@@ -181,37 +196,45 @@ func (tx *Tx) CreateUser(_ context.Context, user *accounts.User) error {
 		}
 	}
 	tx.users[row.ID] = row
+	tx.seen[row.ID] = true
 	return nil
 }
 
 // UserByID finds the user with an ID.
-func (tx *Tx) UserByID(_ context.Context, id accounts.UserID) (*accounts.User, error) {
+func (tx *Tx) UserByID(_ context.Context, id accounts.UserID) (_ *accounts.User, err error) {
+	defer tx.remember(&err)
 	row, ok := tx.users[id]
 	if !ok {
 		return nil, accounts.ErrUserNotFound
 	}
+	tx.seen[id] = true
 	return accounts.RestoreUser(row), nil
 }
 
 // UserByTokenHash finds the user whose token has the hash. Users without a token
 // have an empty hash, so an empty hash finds nobody.
-func (tx *Tx) UserByTokenHash(_ context.Context, hash accounts.TokenHash) (*accounts.User, error) {
+func (tx *Tx) UserByTokenHash(_ context.Context, hash accounts.TokenHash) (_ *accounts.User, err error) {
+	defer tx.remember(&err)
 	if hash == "" {
 		return nil, accounts.ErrUserNotFound
 	}
 	for row := range maps.Values(tx.users) {
 		if row.TokenHash == hash {
+			tx.seen[row.ID] = true
 			return accounts.RestoreUser(row), nil
 		}
 	}
 	return nil, accounts.ErrUserNotFound
 }
 
-// UpdateUser replaces the stored user.
-func (tx *Tx) UpdateUser(_ context.Context, user *accounts.User) error {
+// UpdateUser replaces the stored user, which must have been loaded or created in
+// this transaction. Anything else is a bug in the caller, so it is not a domain
+// error.
+func (tx *Tx) UpdateUser(_ context.Context, user *accounts.User) (err error) {
+	defer tx.remember(&err)
 	row := user.State()
-	if _, ok := tx.users[row.ID]; !ok {
-		return accounts.ErrUserNotFound
+	if !tx.seen[row.ID] {
+		return fmt.Errorf("memory: user %q was not loaded or created in this transaction", row.ID)
 	}
 	tx.users[row.ID] = row
 	return nil
