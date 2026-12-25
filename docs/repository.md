@@ -52,7 +52,7 @@ ListUsers(ctx context.Context) iter.Seq2[UserView, error]
 - A separate read type also keeps secrets out of responses.
 - `iter.Seq2` streams rows without exposing `*sql.Rows`. Stop when `yield` returns false, and close the rows with `defer`.
 - Do not keep a lock or a transaction open while yielding, unless the caller expects it.
-- Sort, filter and page in the query. For a ranking, one query can compute the ordered IDs and a second can load the rows.
+- Sort, filter and page in the query. For a ranking, one query can compute the ordered IDs and a second can load the rows. The example does not page or filter: `GET /users` returns every user. Add a limit and a cursor to `UserLister` before the table grows.
 
 ## Query names
 

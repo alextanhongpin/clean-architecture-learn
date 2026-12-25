@@ -12,6 +12,6 @@ Use a defined type with a `Validate` method, called by the entity that owns the 
 
 ## Consequences
 
-Values work with JSON, SQL, `==` and map keys without extra code. A value outside an entity may be invalid.
+Values work with JSON, SQL, `==` and map keys without extra code, except secrets, which refuse to be marshalled. A value outside an entity may be invalid.
 
 Details: [Domain](../domain.md#value-objects)

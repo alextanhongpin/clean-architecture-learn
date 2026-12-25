@@ -83,7 +83,7 @@ func (e Email) Validate() error { ... }
 
 Go cannot make an invalid value impossible: `var e Email` and `Email("junk")` always compile, and wrapping the string in a struct does not stop the zero value. So:
 
-- Use a defined type with value receivers and a `Validate` method. It works with `==`, map keys, JSON and SQL without extra code.
+- Use a defined type with value receivers and a `Validate` method. It works with `==`, map keys, JSON and SQL without extra code. A secret is the exception: `domain.Token` refuses to be marshalled, so an adapter copies it with `string(t)`.
 - The entity that owns the value calls `Validate`, so rules are checked in one place.
 - Use a struct with unexported fields when a value has several parts, such as `Money`, or must not be built elsewhere.
 - Redact secrets in the type itself, as `domain.Token` does. A struct that keeps one in an unexported field needs its own `Format`, as `domain.User` has, because `fmt` cannot call methods on unexported fields.

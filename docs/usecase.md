@@ -46,7 +46,12 @@ type AccountStore interface {
 }
 ```
 
-One storage struct can satisfy many such interfaces, so tests only fake what a use case needs. For a dependency with a single method, use a function type.
+One storage struct can satisfy many such interfaces, so tests only fake what a use case needs.
+
+For a dependency with a single method, choose by what `cmd/` passes in:
+
+- A closure: use a function type, such as `UnitOfWork`.
+- An adapter that already has the method: use an interface, such as `UserLister`. The adapter is passed as it is and can assert that it fits.
 
 ## Transactions
 
@@ -72,6 +77,8 @@ Sending an email inside the transaction can send it for a user that is then roll
 3. A relay reads the outbox, delivers each event, and then removes it.
 
 Delivery is *at least once*, so handlers must be safe to repeat.
+
+This holds only if the outbox is stored as durably as the data. The example keeps both in memory, so stopping the server loses undelivered events along with the users.
 
 ## Inputs and outputs
 

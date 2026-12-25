@@ -41,6 +41,8 @@ type AccessControl interface {
 
 ## Health and metrics
 
+The example leaves these out: it has no health endpoints or metrics, and logs only unknown errors and failed writes. Add them before you deploy a real service.
+
 - Expose liveness (the process runs) and readiness (it can serve). Readiness checks the database, cache and services it cannot work without.
 - Measure rate, errors and duration for each route.
 - Log what the user tried to do and the result: `payment.capture`, `result=failed`.

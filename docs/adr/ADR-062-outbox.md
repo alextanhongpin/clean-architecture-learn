@@ -12,6 +12,6 @@ Aggregates record events, which form a closed set through an unexported interfac
 
 ## Consequences
 
-No event is lost or invented. Handlers run at least once and must be idempotent, and there is a delay.
+No event is lost or invented, provided the outbox is as durable as the data. The in-memory adapter loses both when the process stops. Handlers run at least once and must be idempotent, and there is a delay.
 
 Details: [Use cases](../usecase.md#events-and-the-outbox)

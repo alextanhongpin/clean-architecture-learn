@@ -14,4 +14,4 @@ which. See [Architecture](../docs/architecture.md) for the reasoning.
 
 ## Verification
 - Run: `go test ./internal/...`
-- Import rule only: `go test ./internal`. A new package must be added to `allowed`. `[dependency_test.go:allowed]`
+- Import rule only: `go test ./internal`. A new package, or a third-party import, must be added to `allowed`. `[dependency_test.go:allowed]`

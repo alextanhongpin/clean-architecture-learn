@@ -1,6 +1,6 @@
 # Architecture
 
-How this repository applies clean architecture in Go. The code in [`cmd/`](../cmd) and [`internal/`](../internal) follows these rules, and `internal/dependency_test.go` enforces the import rule.
+How this repository applies clean architecture in Go. The code in [`cmd/`](../cmd) and [`internal/`](../internal) follows these rules, and `internal/dependency_test.go` enforces the import rule, for third-party packages too.
 
 ## When to use it
 
@@ -14,7 +14,7 @@ Skip them for plain CRUD. Admin APIs and bulk edits map closely to the database 
 | --- | --- | --- | --- |
 | Domain | `internal/domain` | Business rules, entities, value objects, domain errors and events | Standard library |
 | Use case | `internal/usecase` | Runs one operation from start to end, owns the transaction, declares the interfaces it needs | `domain` |
-| Adapter | `internal/adapter/*` | Implements those interfaces for a database, API, cache or queue | `domain`, `usecase` |
+| Adapter | `internal/adapter/*` | Implements those interfaces for a database, API, cache or queue | `domain`, `usecase`, its driver or client |
 | Controller | `internal/controller` | HTTP: parse, validate, authorize, call a use case, render | `domain`, `usecase` |
 | Composition root | `cmd/*` | Builds the adapters and connects every layer | Everything |
 
@@ -34,7 +34,7 @@ Other names you may meet for the same things:
 | `internal/` | Documentation that says "do not import this" | `internal/` |
 | Implicit interfaces, declared by the consumer | A shared `ports` package | `usecase.AccountStore`, `controller.Accounts` |
 | Compile-time assertion, `var _ Port = (*Impl)(nil)` | An `implements` keyword | `adapter/memory` |
-| Function types | One-method interfaces and factories | `usecase.UnitOfWork`, `WithClock` |
+| Function types | Factories, and one-method interfaces whose implementation is a closure | `usecase.UnitOfWork`, `WithClock` |
 | Unexported fields plus a state struct | Setters per field, builders, 80-argument constructors | `domain.User`, `domain.UserState` |
 | Defined types | Primitive obsession | `domain.UserID`, `domain.Email` |
 | `fmt.Formatter`, `slog.LogValuer`, `encoding.TextMarshaler` | Remembering to redact secrets | `domain.Token` |

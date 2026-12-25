@@ -12,14 +12,50 @@ import (
 
 const root = "github.com/alextanhongpin/clean-architecture-learn/internal/"
 
-// allowed lists the module packages each package may import. A new package
-// must be added here, which makes its place in the architecture explicit.
+// allowed lists what each package may import besides the standard library:
+// packages of this module by short name, third-party packages by full path.
+// A new package must be added here, which makes its place in the architecture
+// explicit.
 var allowed = map[string][]string{
 	"domain":         {},
 	"usecase":        {"domain"},
 	"controller":     {"domain", "usecase"},
 	"adapter/memory": {"domain", "usecase"},
 	"sync/once":      {},
+}
+
+// forbidden returns the imports that layer may not have.
+func forbidden(layer string, imports []string) []string {
+	var bad []string
+	for _, imp := range imports {
+		// Only standard library paths have no dot in the first element.
+		if first, _, _ := strings.Cut(imp, "/"); !strings.Contains(first, ".") {
+			continue
+		}
+		if !slices.Contains(allowed[layer], strings.TrimPrefix(imp, root)) {
+			bad = append(bad, imp)
+		}
+	}
+	return bad
+}
+
+func TestForbidden(t *testing.T) {
+	tests := map[string]struct {
+		layer, imp string
+		want       bool
+	}{
+		"standard library": {"domain", "net/mail", false},
+		"inner layer":      {"usecase", root + "domain", false},
+		"outer layer":      {"domain", root + "usecase", true},
+		"third party":      {"domain", "github.com/lib/pq", true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := len(forbidden(tt.layer, []string{tt.imp})) > 0; got != tt.want {
+				t.Errorf("%s importing %s: forbidden = %t, want %t", tt.layer, tt.imp, got, tt.want)
+			}
+		})
+	}
 }
 
 func TestDependencyRule(t *testing.T) {
@@ -35,14 +71,11 @@ func TestDependencyRule(t *testing.T) {
 			return err
 		}
 		layer := filepath.ToSlash(dir)
-		allow, ok := allowed[layer]
-		if !ok {
+		if _, ok := allowed[layer]; !ok {
 			t.Errorf("%s: not listed in allowed", layer)
 		}
-		for _, imp := range pkg.Imports {
-			if dep, ok := strings.CutPrefix(imp, root); ok && !slices.Contains(allow, dep) {
-				t.Errorf("%s must not import %s", layer, dep)
-			}
+		for _, imp := range forbidden(layer, pkg.Imports) {
+			t.Errorf("%s must not import %s", layer, imp)
 		}
 		return nil
 	})
