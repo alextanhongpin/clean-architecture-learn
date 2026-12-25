@@ -4,6 +4,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -54,6 +55,10 @@ func NewUser(id UserID, name string, email Email, token Token, now time.Time) (*
 // RestoreUser rebuilds a User from storage. It does not validate, because
 // stored data may predate the current rules, and it records no events.
 func RestoreUser(s UserState) *User { return &User{state: s} }
+
+// Format implements fmt.Formatter and prints only the ID. Without it, fmt would
+// print the raw Token, because it cannot call methods on unexported fields.
+func (u User) Format(f fmt.State, _ rune) { _, _ = fmt.Fprintf(f, "User(%s)", u.state.ID) }
 
 // State returns a copy of the user's state for persistence.
 func (u *User) State() UserState { return u.state }

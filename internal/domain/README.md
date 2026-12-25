@@ -17,7 +17,7 @@ Callers pass in the current time, IDs and tokens.
 - `ConfirmWithin`: how long a confirmation token is valid, 5 minutes. `[user.go:ConfirmWithin]`
 - `UserID`, `Email` and `Token`: defined string types. `[value.go:UserID]` `[value.go:Email]` `[value.go:Token]`
   - `Email.Validate() error` `[value.go:Email.Validate]`
-  - `Token.String`, `Token.GoString` and `Token.LogValue` return `[REDACTED]`; use `string(t)` for the raw value. `[value.go:Token.String]` `[value.go:Token.GoString]` `[value.go:Token.LogValue]`
+  - `Token` prints and logs as `[REDACTED]` and returns an error when marshalled; use `string(t)` for the raw value. `[value.go:Token.Format]` `[value.go:Token.LogValue]` `[value.go:Token.MarshalText]`
 - `Event`: closed set of `UserRegistered` and `EmailConfirmed`. `[event.go:Event]` `[event.go:UserRegistered]` `[event.go:EmailConfirmed]`
 - Error kinds: `ErrInvalid`, `ErrNotFound`, `ErrConflict`, `ErrExpired`. `[errors.go:ErrInvalid]` `[errors.go:ErrNotFound]` `[errors.go:ErrConflict]` `[errors.go:ErrExpired]`
 - Specific errors, each with the kind it wraps:
@@ -33,7 +33,8 @@ Callers pass in the current time, IDs and tokens.
 - Confirming clears `Token` and `TokenSentAt`. A second call therefore fails with `ErrTokenExpired`. `[user.go:User.ConfirmEmail]`
 - Each specific error wraps exactly one kind, so outer layers can branch on kinds with `errors.Is`. `[errors.go:ErrInvalid]`
 - Only this package can add an `Event`, because its method is unexported. When you add one, update the type switches over `Event`. `[event.go:Event]`
-- `Token` redaction has gaps. Printing a `User` with `%v` shows the raw token, because `fmt` skips `String` on values inside unexported fields. `encoding/json` also writes it, for example from `UserState` or `UserRegistered`. Do not log or marshal these. `[value.go:Token]` `[user.go:User]` `[event.go:UserRegistered]`
+- Printing a `User` shows only its ID. Any other struct that keeps a `Token` or `UserState` in an unexported field needs its own `Format`, or `fmt` prints the raw token. `[user.go:User.Format]`
+- `encoding/json` fails on a `Token`, including inside `UserState` and `UserRegistered`. An adapter that stores them must copy the fields into its own type. `[value.go:Token.MarshalText]`
 - `Email` is not normalized, so addresses that differ only in letter case are different values. `[value.go:Email.Validate]`
 - `NewUser` and `ConfirmEmail` do not check `now`. Confirming with a zero time returns nil but leaves `Confirmed()` false. `[user.go:User.ConfirmEmail]` `[user.go:User.Confirmed]`
 

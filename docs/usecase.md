@@ -58,6 +58,7 @@ type UnitOfWork func(ctx context.Context, fn func(context.Context, AccountStore)
 
 - The callback receives a store bound to the transaction. This makes it visible in the signature, unlike a transaction hidden in `context.Context`.
 - Returning an error rolls back. There is no `Commit` to forget.
+- The callback must be safe to repeat, because a database adapter may retry it. Load the aggregate inside the callback, or take the events of a new one before it starts.
 - Do not call external APIs inside it. Record an event instead.
 
 There is no need for a unit of work that tracks new, changed and deleted objects. That solves an ORM problem.

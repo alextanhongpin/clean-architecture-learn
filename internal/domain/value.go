@@ -1,6 +1,9 @@
 package domain
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/mail"
 )
@@ -23,13 +26,24 @@ func (e Email) Validate() error {
 }
 
 // Token is a secret that proves ownership of an email address. It redacts
-// itself when printed or logged; convert with string(t) to get the raw value.
+// itself when printed or logged, and refuses to be marshalled. Convert with
+// string(t) to get the raw value.
 type Token string
 
-func (Token) String() string { return "[REDACTED]" }
+const redacted = "[REDACTED]"
 
-// GoString covers the %#v verb, which ignores String.
-func (Token) GoString() string { return "[REDACTED]" }
+func (Token) String() string { return redacted }
+
+// Format implements fmt.Formatter. It covers every verb; String is ignored by
+// some, such as %#v and %d.
+func (Token) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted) }
 
 // LogValue implements slog.LogValuer.
-func (t Token) LogValue() slog.Value { return slog.StringValue(t.String()) }
+func (Token) LogValue() slog.Value { return slog.StringValue(redacted) }
+
+// MarshalText makes encoding/json fail. Writing the raw value would leak it,
+// and writing a redacted one would silently store a useless token. Adapters
+// that need the raw value copy it into their own type with string(t).
+func (Token) MarshalText() ([]byte, error) {
+	return nil, errors.New("domain: refusing to marshal a Token")
+}

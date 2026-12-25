@@ -99,3 +99,33 @@ func TestConfirmEmailRejectsEmptyToken(t *testing.T) {
 		t.Errorf("ConfirmEmail() = %v, want %v", err, domain.ErrTokenRequired)
 	}
 }
+
+// A database adapter may roll back and run the callback again, for example
+// after a serialization failure.
+func TestRetriedTransactionKeepsEvents(t *testing.T) {
+	db := new(memory.DB)
+	errRetry := errors.New("serialization failure")
+	inTx := func(ctx context.Context, fn func(context.Context, usecase.AccountStore) error) error {
+		attempt := func(commit error) error {
+			return db.InTx(ctx, func(ctx context.Context, tx *memory.Tx) error {
+				if err := fn(ctx, tx); err != nil {
+					return err
+				}
+				return commit
+			})
+		}
+		if err := attempt(errRetry); !errors.Is(err, errRetry) {
+			return err
+		}
+		return attempt(nil)
+	}
+	f := &fixture{Account: usecase.NewAccount(inTx, db), db: db}
+
+	token := f.register(t) // Fails unless exactly one event was recorded.
+	if err := f.ConfirmEmail(t.Context(), token); err != nil {
+		t.Fatal(err)
+	}
+	if events := f.events(t); len(events) != 1 {
+		t.Errorf("ConfirmEmail recorded %d events, want 1", len(events))
+	}
+}

@@ -24,7 +24,8 @@ type AccountStore interface {
 }
 
 // UnitOfWork runs fn in one transaction: it commits when fn returns nil and
-// rolls back otherwise. fn must only use the store it is given.
+// rolls back otherwise. It may roll back and run fn again, so fn must be safe to
+// repeat. fn must only use the store it is given.
 type UnitOfWork func(ctx context.Context, fn func(context.Context, AccountStore) error) error
 
 // UserView is a read model. It carries only what readers may see.
@@ -72,12 +73,14 @@ func (a *Account) Register(ctx context.Context, name string, email domain.Email)
 	if err != nil {
 		return "", err
 	}
+	// Take the events once, outside the callback: a second run would find none.
+	events := user.TakeEvents()
 
 	err = a.inTx(ctx, func(ctx context.Context, store AccountStore) error {
 		if err := store.CreateUser(ctx, user); err != nil {
 			return err
 		}
-		return store.AppendEvents(ctx, user.TakeEvents()...)
+		return store.AppendEvents(ctx, events...)
 	})
 	if err != nil {
 		return "", err

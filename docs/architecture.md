@@ -37,7 +37,7 @@ Other names you may meet for the same things:
 | Function types | One-method interfaces and factories | `usecase.UnitOfWork`, `WithClock` |
 | Unexported fields plus a state struct | Setters per field, builders, 80-argument constructors | `domain.User`, `domain.UserState` |
 | Defined types | Primitive obsession | `domain.UserID`, `domain.Email` |
-| `Stringer`, `GoStringer`, `slog.LogValuer` | Remembering to redact secrets | `domain.Token` |
+| `fmt.Formatter`, `slog.LogValuer`, `encoding.TextMarshaler` | Remembering to redact secrets | `domain.Token` |
 | Interface with an unexported method | Enums or class hierarchies for a closed set | `domain.Event` |
 | Error wrapping, `errors.Is`, `errors.Join` | Error codes and custom aggregate errors | `domain/errors.go`, `domain.NewUser` |
 | `iter.Seq2` | Loading a whole table into a slice, or leaking `*sql.Rows` | `usecase.UserLister` |

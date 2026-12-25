@@ -1,8 +1,11 @@
 package domain_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -66,10 +69,36 @@ func TestConfirmEmail(t *testing.T) {
 }
 
 func TestTokenIsRedacted(t *testing.T) {
-	event := domain.UserRegistered{Token: "secret"}
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
-		if got := fmt.Sprintf(verb, event); strings.Contains(got, "secret") {
-			t.Errorf("%s leaks the token: %s", verb, got)
+	user, err := domain.NewUser("1", "Ann", "ann@example.com", "secret", sentAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := []any{domain.Token("secret"), domain.UserRegistered{Token: "secret"}, user, *user, user.State()}
+
+	// The raw token must not appear, nor its hex form from %x.
+	leaks := func(s string) bool {
+		return strings.Contains(s, "secret") || strings.Contains(strings.ToLower(s), "736563726574")
+	}
+	for _, value := range values {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d", "%x", "%X"} {
+			if got := fmt.Sprintf(verb, value); leaks(got) {
+				t.Errorf("%s of %T leaks the token: %s", verb, value, got)
+			}
+		}
+
+		var logs bytes.Buffer
+		slog.New(slog.NewTextHandler(&logs, nil)).Info("text", "value", value)
+		slog.New(slog.NewJSONHandler(&logs, nil)).Info("json", "value", value)
+		if leaks(logs.String()) {
+			t.Errorf("logging %T leaks the token: %s", value, logs.String())
+		}
+	}
+}
+
+func TestTokenRefusesToMarshal(t *testing.T) {
+	for _, value := range []any{domain.Token("secret"), domain.UserRegistered{Token: "secret"}, domain.UserState{Token: "secret"}} {
+		if got, err := json.Marshal(value); err == nil {
+			t.Errorf("json.Marshal(%T) = %s, want an error", value, got)
 		}
 	}
 }
