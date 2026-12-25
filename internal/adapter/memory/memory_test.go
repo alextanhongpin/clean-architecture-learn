@@ -8,6 +8,7 @@ import (
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
 )
 
 func TestInTxRollsBack(t *testing.T) {
@@ -23,8 +24,8 @@ func TestInTxRollsBack(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("InTx() = %v, want %v", err, boom)
 	}
-	for user := range db.ListUsers(t.Context()) {
-		t.Errorf("rolled back user is visible: %+v", user)
+	if ids := listIDs(t, db); len(ids) != 0 {
+		t.Errorf("rolled back users are visible: %v", ids)
 	}
 }
 
@@ -73,10 +74,12 @@ func TestCreateUserKeepsExistingID(t *testing.T) {
 	if err := create("Bob", "bob@example.com"); err == nil {
 		t.Error("CreateUser() accepted an ID that is already stored")
 	}
-	for user := range db.ListUsers(t.Context()) {
-		if user.Name != "Ann" {
-			t.Errorf("stored user was overwritten by %q", user.Name)
-		}
+	page, err := db.ListUsers(t.Context(), "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Users) != 1 || page.Users[0].Name != "Ann" {
+		t.Errorf("stored users %+v, want only Ann", page.Users)
 	}
 }
 
@@ -113,15 +116,122 @@ func TestUpdateUserRejectsUnknownUser(t *testing.T) {
 
 func TestListUsersOrdersByNameThenID(t *testing.T) {
 	db := new(memory.DB)
+	createUsers(t, db,
+		accounts.UserState{ID: "3", Name: "Bob"},
+		accounts.UserState{ID: "a", Name: "Bob"},
+		accounts.UserState{ID: "B", Name: "Bob"},
+		accounts.UserState{ID: "7", Name: "Émile"},
+		accounts.UserState{ID: "2", Name: "ann"},
+		accounts.UserState{ID: "6", Name: "Cat"},
+		accounts.UserState{ID: "1", Name: "Bob"},
+	)
+	// Byte by byte, upper case sorts before lower case, and É after both.
+	if got, want := listIDs(t, db), []accounts.UserID{"1", "3", "B", "a", "6", "2", "7"}; !slices.Equal(got, want) {
+		t.Errorf("listed %v, want %v", got, want)
+	}
+}
+
+func TestListUsersPagesReturnEachUserOnce(t *testing.T) {
+	db := new(memory.DB)
+	createUsers(t, db,
+		accounts.UserState{ID: "10", Name: "Ann"},
+		accounts.UserState{ID: "50", Name: "Bob"},
+		accounts.UserState{ID: "20", Name: "Bob"},
+		accounts.UserState{ID: "40", Name: "Bob"},
+		accounts.UserState{ID: "30", Name: "Bob"},
+		accounts.UserState{ID: "60", Name: "Cat"},
+	)
+	// After each page, one user is added that sorts before the cursor and, except
+	// at the end, one that sorts after it.
+	added := [][]accounts.UserState{
+		{{ID: "11", Name: "Ann"}, {ID: "35", Name: "Bob"}},
+		{{ID: "05", Name: "Bob"}, {ID: "70", Name: "Dan"}},
+		{{ID: "12", Name: "Ann"}},
+	}
+
+	var got []accounts.UserID
+	var after accounts.UserID
+	for i := 0; ; i++ {
+		page := listPage(t, db, after, 2)
+		for _, user := range page.Users {
+			got = append(got, user.ID)
+		}
+		if page.Next == "" {
+			break
+		}
+		if i == 10 {
+			t.Fatalf("no last page after %v", got)
+		}
+		if i < len(added) {
+			createUsers(t, db, added[i]...)
+		}
+		after = page.Next
+	}
+	// 11, 05 and 12 were added behind the cursor, 35 and 70 ahead of it.
+	if want := []accounts.UserID{"10", "20", "30", "35", "40", "50", "60", "70"}; !slices.Equal(got, want) {
+		t.Errorf("pages returned %v, want %v", got, want)
+	}
+}
+
+func TestListUsersLastPage(t *testing.T) {
+	db := new(memory.DB)
+	createUsers(t, db,
+		accounts.UserState{ID: "1", Name: "Ann"},
+		accounts.UserState{ID: "2", Name: "Bob"},
+		accounts.UserState{ID: "3", Name: "Cat"},
+	)
+	tests := map[string]struct {
+		after     accounts.UserID
+		limit     int
+		wantUsers int
+		wantNext  accounts.UserID
+	}{
+		"more users than the limit": {"", 2, 2, "2"},
+		"as many as the limit":      {"", 3, 3, ""},
+		"fewer than the limit":      {"", 4, 3, ""},
+		"second page, full":         {"1", 2, 2, ""},
+		"second page, partly full":  {"2", 2, 1, ""},
+		"after the last user":       {"3", 2, 0, ""},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			page := listPage(t, db, tt.after, tt.limit)
+			if len(page.Users) != tt.wantUsers || page.Next != tt.wantNext {
+				t.Errorf("got %+v, want %d users and next %q", page, tt.wantUsers, tt.wantNext)
+			}
+		})
+	}
+}
+
+func TestListUsersRejectsUnknownCursor(t *testing.T) {
+	db := new(memory.DB)
+	createUsers(t, db, accounts.UserState{ID: "1", Name: "Ann"})
+	if _, err := db.ListUsers(t.Context(), "2", 10); !errors.Is(err, accounts.ErrCursorUnknown) {
+		t.Errorf("ListUsers() = %v, want %v", err, accounts.ErrCursorUnknown)
+	}
+}
+
+func TestListUsersRejectsLimitBelowOne(t *testing.T) {
+	for _, limit := range []int{0, -1} {
+		if _, err := new(memory.DB).ListUsers(t.Context(), "", limit); err == nil {
+			t.Errorf("ListUsers() accepted limit %d", limit)
+		}
+	}
+}
+
+func TestListUsersStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := new(memory.DB).ListUsers(ctx, "", 10); !errors.Is(err, context.Canceled) {
+		t.Errorf("ListUsers() = %v, want %v", err, context.Canceled)
+	}
+}
+
+// createUsers stores rows in one transaction, each with an email made from its ID.
+func createUsers(t *testing.T, db *memory.DB, rows ...accounts.UserState) {
+	t.Helper()
 	err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
-		for _, row := range []accounts.UserState{
-			{ID: "3", Name: "Bob"},
-			{ID: "5", Name: "Bob"},
-			{ID: "1", Name: "Bob"},
-			{ID: "6", Name: "Ann"},
-			{ID: "4", Name: "Bob"},
-			{ID: "2", Name: "Bob"},
-		} {
+		for _, row := range rows {
 			row.Email = accounts.Email(row.ID + "@example.com")
 			if err := tx.CreateUser(ctx, accounts.RestoreUser(row)); err != nil {
 				return err
@@ -132,18 +242,26 @@ func TestListUsersOrdersByNameThenID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := listIDs(t, db), []accounts.UserID{"6", "1", "2", "3", "4", "5"}; !slices.Equal(got, want) {
-		t.Errorf("listed %v, want %v", got, want)
-	}
 }
 
+func listPage(t *testing.T, db *memory.DB, after accounts.UserID, limit int) accountsuc.UserPage {
+	t.Helper()
+	page, err := db.ListUsers(t.Context(), after, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page
+}
+
+// listIDs returns the IDs of all users, which must fit on one page of 100.
 func listIDs(t *testing.T, db *memory.DB) []accounts.UserID {
 	t.Helper()
+	page := listPage(t, db, "", 100)
+	if page.Next != "" {
+		t.Fatal("more than 100 users")
+	}
 	var ids []accounts.UserID
-	for user, err := range db.ListUsers(t.Context()) {
-		if err != nil {
-			t.Fatal(err)
-		}
+	for _, user := range page.Users {
 		ids = append(ids, user.ID)
 	}
 	return ids

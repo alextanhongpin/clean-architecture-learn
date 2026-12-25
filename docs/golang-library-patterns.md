@@ -77,7 +77,7 @@ To stop background work, prefer a blocking `Run(ctx) error`, and let the caller 
 
 - Use type parameters for containers and helpers that would otherwise return `any`.
 - Accept an interface, not a type parameter, if you only call methods on the value.
-- Return `iter.Seq2[T, error]` for long or paged results. State whether it can be ranged over twice.
+- Return `iter.Seq2[T, error]` for long results. State whether it can be ranged over twice.
 
 ## Running once per key
 

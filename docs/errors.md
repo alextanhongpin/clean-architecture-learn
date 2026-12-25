@@ -48,11 +48,11 @@ There are two checks, and they answer different questions.
 | --- | --- | --- |
 | Question | Is this request complete and well formed? | Is this allowed? |
 | Where | Controller | Domain constructors and methods |
-| Examples | Required field, wrong type, body too large | Email format, minimum age, expired token |
-| Reports | Every missing field, by name | A domain error |
+| Examples | Required field, wrong type, page limit out of range, body too large | Email format, minimum age, expired token |
+| Reports | Every missing or malformed field, by name | A domain error |
 | Status here | 400 | 422, 404, 409 or 410 |
 
-A body that does not decode, because of a wrong type or its size, gets one general message without a field name.
+A body that does not decode, because of a wrong type or its size, gets one general message without a field name. So does a query string that does not decode.
 
 The domain never relies on the controller having checked first, because a CLI or consumer may call it too.
 

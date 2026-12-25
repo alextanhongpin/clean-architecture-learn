@@ -6,28 +6,35 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"iter"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
 	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
 )
 
-const maxBodyBytes = 1 << 20
+const (
+	maxBodyBytes = 1 << 20
+
+	defaultPageLimit = 50
+	maxPageLimit     = 100
+)
 
 // Accounts is what the handlers need from the use case layer.
 type Accounts interface {
 	Register(ctx context.Context, name string, email accounts.Email) (accounts.UserID, error)
 	ConfirmEmail(context.Context, accounts.Token) error
-	ListUsers(context.Context) iter.Seq2[accountsuc.UserView, error]
+	ListUsers(ctx context.Context, after accounts.UserID, limit int) (accountsuc.UserPage, error)
 }
 
 // New returns the API's routes:
 //
 //	POST /users          register a user
-//	GET  /users          list users
+//	GET  /users          list users in pages (?limit=, ?cursor=)
 //	POST /confirmations  confirm an email
 func New(accounts Accounts, logger *slog.Logger) http.Handler {
 	h := &handler{accounts: accounts, logger: logger}
@@ -96,16 +103,57 @@ type userResponse struct {
 	Confirmed bool   `json:"confirmed"`
 }
 
+type listUsersResponse struct {
+	Users []userResponse `json:"users"`
+	Next  string         `json:"next"` // Empty on the last page.
+}
+
 func (h *handler) listUsers(w http.ResponseWriter, r *http.Request) {
+	// URL.Query would drop a pair it cannot decode, and a client with a damaged
+	// cursor would get the first page again.
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		h.respond(w, r, http.StatusBadRequest, errorResponse{Error: "malformed query string"})
+		return
+	}
+	after, limit, p := parsePage(query)
+	if len(p) > 0 {
+		h.respond(w, r, http.StatusBadRequest, errorResponse{Error: "invalid request", Fields: p})
+		return
+	}
+	page, err := h.accounts.ListUsers(r.Context(), after, limit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	users := []userResponse{} // Encodes as [] rather than null.
-	for user, err := range h.accounts.ListUsers(r.Context()) {
-		if err != nil {
-			h.fail(w, r, err)
-			return
-		}
+	for _, user := range page.Users {
 		users = append(users, userResponse{ID: string(user.ID), Name: user.Name, Confirmed: user.Confirmed})
 	}
-	h.respond(w, r, http.StatusOK, users)
+	h.respond(w, r, http.StatusOK, listUsersResponse{Users: users, Next: string(page.Next)})
+}
+
+// parsePage reads the cursor and limit parameters. An empty parameter counts as
+// a missing one.
+func parsePage(query url.Values) (after accounts.UserID, limit int, p problems) {
+	p = make(problems)
+	limit = defaultPageLimit
+	if s := query.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > maxPageLimit {
+			p["limit"] = "must be a whole number from 1 to " + strconv.Itoa(maxPageLimit)
+		}
+		limit = n
+	}
+	cursor := query.Get("cursor")
+	if strings.ContainsFunc(cursor, notAlphanumeric) {
+		p["cursor"] = "must contain only ASCII letters and digits"
+	}
+	return accounts.UserID(cursor), limit, p
+}
+
+func notAlphanumeric(r rune) bool {
+	return (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')
 }
 
 // problems maps a request field to what is wrong with it.

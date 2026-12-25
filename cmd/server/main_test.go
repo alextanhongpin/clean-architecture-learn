@@ -51,10 +51,18 @@ func TestRegisterAndConfirm(t *testing.T) {
 		ID, Name  string
 		Confirmed bool
 	}
-	var users []user
-	call(t, http.MethodGet, url+"/users", "", http.StatusOK, &users)
-	if want := []user{{ID: registered.ID, Name: "Ann", Confirmed: true}}; !slices.Equal(users, want) {
-		t.Errorf("GET /users = %+v, want %+v", users, want)
+	var page struct {
+		Users []user
+		Next  string
+	}
+	call(t, http.MethodGet, url+"/users", "", http.StatusOK, &page)
+	if want := []user{{ID: registered.ID, Name: "Ann", Confirmed: true}}; !slices.Equal(page.Users, want) || page.Next != "" {
+		t.Errorf("GET /users = %+v, want %+v on the last page", page, want)
+	}
+	// A real user ID must pass the controller's check on cursors.
+	call(t, http.MethodGet, url+"/users?cursor="+registered.ID, "", http.StatusOK, &page)
+	if len(page.Users) != 0 {
+		t.Errorf("GET /users after the last user = %+v, want no users", page.Users)
 	}
 }
 

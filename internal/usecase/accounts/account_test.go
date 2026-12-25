@@ -58,13 +58,38 @@ func TestRegisterThenConfirm(t *testing.T) {
 	if err := f.ConfirmEmail(t.Context(), token); err != nil {
 		t.Fatal(err)
 	}
-	for user, err := range f.ListUsers(t.Context()) {
-		if err != nil || !user.Confirmed {
-			t.Errorf("got %+v, %v; want a confirmed user", user, err)
-		}
+	page, err := f.ListUsers(t.Context(), "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Users) != 1 || !page.Users[0].Confirmed || page.Next != "" {
+		t.Errorf("got %+v, want one confirmed user on the last page", page)
 	}
 	if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, accounts.ErrUserNotFound) {
 		t.Errorf("reusing a token = %v, want %v", err, accounts.ErrUserNotFound)
+	}
+}
+
+func TestListUsersPassesCursorAndLimit(t *testing.T) {
+	f := newFixture()
+	for _, name := range []string{"Ann", "Bob", "Cat"} {
+		if _, err := f.Register(t.Context(), name, accounts.Email(name+"@example.com")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := f.ListUsers(t.Context(), "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.ListUsers(t.Context(), first.Next, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Users) != 1 || second.Users[0].Name != "Bob" {
+		t.Errorf("second page = %+v, want only Bob", second)
+	}
+	if _, err := f.ListUsers(t.Context(), "unknown", 1); !errors.Is(err, accounts.ErrCursorUnknown) {
+		t.Errorf("ListUsers() = %v, want %v", err, accounts.ErrCursorUnknown)
 	}
 }
 

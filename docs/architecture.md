@@ -35,7 +35,6 @@ Other names you may meet for the same things:
 | No authentication or authorization | The server is meant for localhost only. [ADR 063](adr/ADR-063-authorization.md) says where the checks belong |
 | An in-memory adapter instead of a database, so its tests have no real database either | It takes the place of a Postgres adapter: it maps rows to domain types and failures to domain errors, with no dependencies |
 | The adapter checks that an email is unique before it inserts | Transactions run one at a time under a lock, so nothing can insert in between |
-| `GET /users` collects the list instead of streaming it | An error midway can still return an error response. The adapter yields from a snapshot |
 | A duplicate user ID is a plain error, so the API answers 500 | It is a bug in the caller, not a business rule |
 | Mail is a function in `cmd/server`, with no interface or adapter | `sendMail` stands in for a mail adapter by printing to stdout |
 
@@ -51,7 +50,7 @@ These docs make claims about how the design behaves with a real database, with s
 | C4 | A lock or a condition prevents lost updates when a rule depends on the current value | [Repositories](repository.md#writes) | Untested: two transactions never overlap |
 | C5 | No event is lost if the outbox is as durable as the data | [ADR 062](adr/ADR-062-outbox.md) | Untested: stopping the process loses both |
 | C6 | Handlers cope with an event that is delivered twice | [ADR 062](adr/ADR-062-outbox.md), [Use cases](usecase.md#events-and-the-outbox) | Untested: the only handler prints a line and remembers nothing |
-| C7 | Reads stream rows, and sort, filter and page in the query | [ADR 060](adr/ADR-060-read-models.md), [Repositories](repository.md#reads) | Untested: the list is copied into memory in full, and has no pages |
+| C7 | Reads sort, filter and page in the query | [ADR 060](adr/ADR-060-read-models.md), [Repositories](repository.md#reads) | Untested: the list has pages, but the in-memory adapter has no query. It copies every user and sorts them in Go. Nothing filters |
 | C8 | Features do not import each other. They share events, or are connected in `cmd/` | [Packages](#packages-by-layer-or-by-feature) | Untested: there is only one feature |
 
 ## Go features that carry the design
@@ -68,7 +67,7 @@ These docs make claims about how the design behaves with a real database, with s
 | `fmt.Formatter`, `slog.LogValuer`, `encoding.TextMarshaler` | Remembering to redact secrets | `accounts.Token` |
 | Interface with an unexported method | Enums or class hierarchies for a closed set | `accounts.Event` |
 | Error wrapping, `errors.Is`, `errors.Join` | Error codes and custom aggregate errors | `domain/errors.go`, `accounts.NewUser` |
-| `iter.Seq2` | Loading a whole table into a slice, or leaking `*sql.Rows` | `accountsuc.UserLister`, although the example [collects the list](#what-the-example-simplifies) |
+| `iter.Seq2` | Loading a whole table into a slice, or leaking `*sql.Rows` | Not in the example, which [reads lists in pages](repository.md#reads). It suits a full export |
 | Generics | A copy of decode, validate and encode in each handler | `controller.handle`, `once.Group` |
 | `ServeMux` patterns such as `"POST /users"` | A router dependency | `controller.New` |
 | Useful zero value | A constructor that only makes a map | `memory.DB`, `once.Group` |

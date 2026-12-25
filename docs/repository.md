@@ -46,13 +46,16 @@ The use case then sees a domain error and never a database one. Checking first i
 Reads rarely have rules, so skip the aggregate and return a view:
 
 ```go
-ListUsers(ctx context.Context) iter.Seq2[UserView, error]
+ListUsers(ctx context.Context, after accounts.UserID, limit int) (UserPage, error)
 ```
 
 - A separate read type also keeps secrets out of responses.
-- `iter.Seq2` streams rows without exposing `*sql.Rows`. Stop when `yield` returns false, and close the rows with `defer`.
-- Do not keep a lock or a transaction open while yielding, unless the caller expects it.
-- Sort, filter and page in the query. For a ranking, one query can compute the ordered IDs and a second can load the rows. The example does not page or filter: `GET /users` returns every user. Add a limit and a cursor to `UserLister` before the table grows.
+- Sort, filter and page in the query. For a ranking, one query can compute the ordered IDs and a second can load the rows. The in-memory adapter has no query, so it sorts and pages in Go. The example has no filter.
+- Return a page as a slice, with the cursor for the next page. The cursor is empty on the last page.
+- Continue after the last row returned, not at an offset. Rows added earlier in the list then do not shift later pages. Sort by a unique column last, such as the ID, so that rows with equal names keep a fixed order.
+- The cursor here is the ID of the last user, and the adapter looks up that user's name. This keeps names out of URLs and logs. It works because users are never renamed or deleted.
+- Compare text the same way in every adapter. Go compares strings byte by byte, but Postgres uses its language settings unless the column has `COLLATE "C"`.
+- To export a whole table, `iter.Seq2` can stream rows without exposing `*sql.Rows`. Stop when `yield` returns false, and close the rows with `defer`. Do not keep a lock or a transaction open while yielding, unless the caller expects it.
 
 ## Query names
 

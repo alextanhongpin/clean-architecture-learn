@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"iter"
 	"maps"
 	"slices"
 	"sync"
@@ -59,27 +58,46 @@ func (db *DB) InTx(ctx context.Context, fn func(context.Context, *Tx) error) err
 	return nil
 }
 
-// ListUsers yields a snapshot of all users ordered by name, then ID.
-func (db *DB) ListUsers(ctx context.Context) iter.Seq2[accountsuc.UserView, error] {
-	return func(yield func(accountsuc.UserView, error) bool) {
-		db.mu.Lock()
-		rows := slices.Collect(maps.Values(db.users))
-		db.mu.Unlock()
-
-		slices.SortFunc(rows, func(a, b accounts.UserState) int {
-			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
-		})
-		for _, row := range rows {
-			if err := ctx.Err(); err != nil {
-				yield(accountsuc.UserView{}, err)
-				return
-			}
-			view := accountsuc.UserView{ID: row.ID, Name: row.Name, Confirmed: !row.ConfirmedAt.IsZero()}
-			if !yield(view, nil) {
-				return
-			}
-		}
+// ListUsers returns up to limit users that come after the user with ID after,
+// ordered by name, then ID. The position is found by looking up that user, so
+// users added before it do not shift later pages.
+func (db *DB) ListUsers(ctx context.Context, after accounts.UserID, limit int) (accountsuc.UserPage, error) {
+	if err := ctx.Err(); err != nil {
+		return accountsuc.UserPage{}, err
 	}
+	if limit < 1 {
+		return accountsuc.UserPage{}, fmt.Errorf("memory: page limit %d is less than 1", limit)
+	}
+
+	db.mu.Lock()
+	last, found := db.users[after]
+	rows := slices.Collect(maps.Values(db.users))
+	db.mu.Unlock()
+
+	if after != "" {
+		if !found {
+			return accountsuc.UserPage{}, accounts.ErrCursorUnknown
+		}
+		rows = slices.DeleteFunc(rows, func(row accounts.UserState) bool {
+			return compareUsers(row, last) <= 0
+		})
+	}
+	slices.SortFunc(rows, compareUsers)
+
+	var page accountsuc.UserPage
+	if len(rows) > limit {
+		rows = rows[:limit]
+		page.Next = rows[limit-1].ID
+	}
+	for _, row := range rows {
+		page.Users = append(page.Users, accountsuc.UserView{ID: row.ID, Name: row.Name, Confirmed: !row.ConfirmedAt.IsZero()})
+	}
+	return page, nil
+}
+
+// compareUsers orders users by name, then ID, both byte by byte.
+func compareUsers(a, b accounts.UserState) int {
+	return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 }
 
 // Relay hands each outbox event to handle in order and removes it once handle

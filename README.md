@@ -1,6 +1,6 @@
 # Clean architecture in Go
 
-A small, runnable example of clean architecture and domain-driven design, with the notes behind it. It uses Go's own features (packages, implicit interfaces, function types, iterators) instead of a framework, and has no dependencies.
+A small, runnable example of clean architecture and domain-driven design, with the notes behind it. It uses Go's own features (packages, implicit interfaces, function types, generics) instead of a framework, and has no dependencies.
 
 The example registers a user and confirms their email address within five minutes.
 
@@ -18,7 +18,10 @@ curl localhost:8080/users -d '{"name":"Ann","email":"ann@example.com"}'
 # The server prints the confirmation token within a second.
 curl localhost:8080/confirmations -d '{"token":"<token>"}'
 curl localhost:8080/users
+# {"users":[{"id":"<id>","name":"Ann","confirmed":true}],"next":""}
 ```
+
+The list comes in pages of 50. Set `limit` (1 to 100) to change that. If `next` is not empty, pass it back to get the next page: `curl 'localhost:8080/users?limit=10&cursor=<next>'`.
 
 Data is kept in memory and is lost when the server stops. There is no authentication.
 

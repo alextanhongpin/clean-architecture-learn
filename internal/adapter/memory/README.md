@@ -8,7 +8,7 @@ An in-process storage adapter, in the place a Postgres adapter would take. It st
 
 - `DB`: the database. The zero value is ready to use. `[memory.go:DB]`
   - `InTx(ctx, fn) error`: runs `fn` in a transaction. `[memory.go:DB.InTx]`
-  - `ListUsers(ctx) iter.Seq2[accountsuc.UserView, error]`: yields all users; implements `accountsuc.UserLister`. `[memory.go:DB.ListUsers]`
+  - `ListUsers(ctx, after, limit) (accountsuc.UserPage, error)`: returns one page of users, or `accounts.ErrCursorUnknown` if no user has the ID `after`; implements `accountsuc.UserLister`. `[memory.go:DB.ListUsers]`
   - `Relay(ctx, handle) error`: passes outbox events to `handle` until the outbox is empty or an error occurs. `[memory.go:DB.Relay]`
 - `Tx`: the data inside a transaction; implements `accountsuc.AccountStore`. Get one from `InTx`. `[memory.go:Tx]`
   - `CreateUser(ctx, user) error`: returns `accounts.ErrEmailTaken` if the email is in use. `[memory.go:Tx.CreateUser]`
@@ -27,7 +27,10 @@ An in-process storage adapter, in the place a Postgres adapter would take. It st
 - Do not keep a `Tx` after `fn` returns. After a commit it shares its map with the `DB`, so using it changes stored data without the lock. `[memory.go:DB.InTx]`
 - `InTx` checks the context once, before `fn` runs. If the context is cancelled later and `fn` returns nil, the transaction still commits. `[memory.go:DB.InTx]`
 - `Relay` does not check the context; it only passes it to `handle`. `[memory.go:DB.Relay]`
-- `ListUsers` takes its snapshot when iteration starts, and orders it by name, then ID. If the context is cancelled, it yields the error and stops. `[memory.go:DB.ListUsers]`
+- `ListUsers` orders users by name, then ID, both byte by byte. `[memory.go:compareUsers]`
+- `ListUsers` copies all users for each page, so its cost grows with the number of users, not the page size. `[memory.go:DB.ListUsers]`
+- Users added while a client reads the pages do not repeat or hide others. This relies on users never being renamed or deleted. `[memory.go:DB.ListUsers]`
+- `ListUsers` returns a plain error for a limit below 1, because that is a bug in the caller. It checks the context once, at the start. `[memory.go:DB.ListUsers]`
 - `Relay` delivers events in order and removes each one only after `handle` succeeds. Delivery is at least once, so `handle` must be idempotent. `[memory.go:DB.Relay]`
 - `handle` must not call `Relay` on the same `DB`, or it deadlocks. `[memory.go:DB.relayMu]`
 

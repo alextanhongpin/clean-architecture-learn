@@ -5,7 +5,6 @@ package accounts
 import (
 	"context"
 	"crypto/rand"
-	"iter"
 	"time"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
@@ -35,10 +34,19 @@ type UserView struct {
 	Confirmed bool
 }
 
-// UserLister reads users without loading aggregates. Iteration stops after the
-// first non-nil error.
+// UserPage is one page of a list of users.
+type UserPage struct {
+	Users []UserView
+	Next  accounts.UserID // The cursor for the next page, empty on the last one.
+}
+
+// UserLister reads users without loading aggregates.
 type UserLister interface {
-	ListUsers(context.Context) iter.Seq2[UserView, error]
+	// ListUsers returns at most limit users, sorted by name, byte by byte, then
+	// ID. It starts after the user with ID after, or at the first user when after
+	// is empty. It returns accounts.ErrCursorUnknown when no user has that ID.
+	// limit must be at least 1.
+	ListUsers(ctx context.Context, after accounts.UserID, limit int) (UserPage, error)
 }
 
 // Account groups the use cases around registering and confirming a user.
@@ -111,6 +119,6 @@ func (a *Account) ConfirmEmail(ctx context.Context, token accounts.Token) error 
 }
 
 // ListUsers returns the read model directly; there is no rule to apply.
-func (a *Account) ListUsers(ctx context.Context) iter.Seq2[UserView, error] {
-	return a.users.ListUsers(ctx)
+func (a *Account) ListUsers(ctx context.Context, after accounts.UserID, limit int) (UserPage, error) {
+	return a.users.ListUsers(ctx, after, limit)
 }

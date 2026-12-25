@@ -18,6 +18,8 @@ func (h *handler) register(ctx context.Context, r registerRequest) (registerResp
 
 `GET /users` has no body to decode, so `listUsers` is an ordinary HTTP handler. It uses the same `respond` and `fail` helpers.
 
+It returns one page: `{"users": [...], "next": "..."}`. `limit` sets the page size, 50 by default and from 1 to 100. To get the next page, send `next` back as `cursor`. An empty `next` marks the last page. A malformed `limit` or `cursor` gives a 400, and a well-formed cursor that matches no user gives a 422.
+
 ## Request types
 
 - Keep them, and their JSON tags, unexported in this package.

@@ -20,7 +20,7 @@ Callers pass in the current time, IDs and tokens.
   - `Token` prints and logs as `[REDACTED]` and returns an error when marshalled; use `string(t)` for the raw value. `[value.go:Token.Format]` `[value.go:Token.LogValue]` `[value.go:Token.MarshalText]`
 - `Event`: closed set of `UserRegistered` and `EmailConfirmed`. `[event.go:Event]` `[event.go:UserRegistered]` `[event.go:EmailConfirmed]`
 - Specific errors, each with the [kind](../README.md) it wraps:
-  - `ErrNameRequired`, `ErrEmailFormat`, `ErrTokenRequired`: `domain.ErrInvalid`. `[errors.go:ErrNameRequired]` `[errors.go:ErrEmailFormat]` `[errors.go:ErrTokenRequired]`
+  - `ErrNameRequired`, `ErrEmailFormat`, `ErrTokenRequired`, `ErrCursorUnknown`: `domain.ErrInvalid`. `[errors.go:ErrNameRequired]` `[errors.go:ErrEmailFormat]` `[errors.go:ErrTokenRequired]` `[errors.go:ErrCursorUnknown]`
   - `ErrUserNotFound`: `domain.ErrNotFound`. `[errors.go:ErrUserNotFound]`
   - `ErrEmailTaken`: `domain.ErrConflict`. `[errors.go:ErrEmailTaken]`
   - `ErrTokenExpired`: `domain.ErrExpired`. `[errors.go:ErrTokenExpired]`

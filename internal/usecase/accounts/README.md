@@ -11,7 +11,7 @@ Use cases:
 - `NewAccount(inTx UnitOfWork, users UserLister, opts ...Option) *Account` builds the use cases. The clock defaults to `time.Now`. `[account.go:NewAccount]`
 - `(*Account).Register(ctx, name string, email accounts.Email) (accounts.UserID, error)` creates an unconfirmed user. `[account.go:Account.Register]`
 - `(*Account).ConfirmEmail(ctx, token accounts.Token) error` confirms the user that owns the token. `[account.go:Account.ConfirmEmail]`
-- `(*Account).ListUsers(ctx) iter.Seq2[UserView, error]` passes the read model through unchanged. `[account.go:Account.ListUsers]`
+- `(*Account).ListUsers(ctx, after accounts.UserID, limit int) (UserPage, error)` passes a page of the read model through unchanged. `[account.go:Account.ListUsers]`
 - `Option` configures an `Account`; `WithClock(now func() time.Time) Option` replaces the clock. `[account.go:Option]` `[account.go:WithClock]`
 
 Needed from adapters:
@@ -23,6 +23,7 @@ Needed from adapters:
 Read model:
 
 - `UserView` has only `ID`, `Name` and `Confirmed`. `[account.go:UserView]`
+- `UserPage` has the `Users` of one page and `Next`, the cursor for the next page. `Next` is empty on the last page. `[account.go:UserPage]`
 
 ## Invariants
 
@@ -37,7 +38,9 @@ Required of adapters (documented contracts, not checked by the compiler):
 
 - `UnitOfWork` commits when the callback returns nil and rolls back otherwise. The callback uses only the store it is given. `[account.go:UnitOfWork]`
 - `CreateUser` returns `accounts.ErrEmailTaken` when the email is in use. `UserByToken` and `UpdateUser` return `accounts.ErrUserNotFound` when there is no match. `[account.go:AccountStore]`
-- `ListUsers` iteration stops after the first non-nil error. `[account.go:UserLister]`
+- `ListUsers` returns at most `limit` users, sorted by name, byte by byte, then ID. It starts after the user with ID `after`, or at the first user when `after` is empty. `[account.go:UserLister]`
+- `ListUsers` returns `accounts.ErrCursorUnknown` when no user has the ID `after`. `[account.go:UserLister]`
+- Callers of `ListUsers` pass a `limit` of at least 1. The use case does not check it. `[account.go:UserLister]`
 - `UnitOfWork` may roll back and run the callback again. Callbacks here are safe to repeat: `Register` takes the events before the transaction, and `ConfirmEmail` reloads the user each time. `[account.go:UnitOfWork]` `[account.go:Account.Register]` `[account.go:Account.ConfirmEmail]`
 - The transaction must stop two `ConfirmEmail` calls from using one token at the same time, for example with a row lock. Otherwise both can succeed and record `EmailConfirmed` twice. `[account.go:Account.ConfirmEmail]`
 - `UpdateUser` must save empty fields too, because confirming clears the token. `[account.go:AccountStore]`
