@@ -12,6 +12,6 @@ Use one struct per data source. It maps rows to domain types and database errors
 
 ## Consequences
 
-Construction is simple. The struct can grow large, so split it into files. The in-memory adapter [checks uniqueness itself](../architecture.md#what-the-example-simplifies).
+Construction is simple. The struct can grow large, so split it into files. The example has two storage adapters, for Postgres and in memory. They pass the [same tests](../testing.md#storage-tests), so that one can replace the other. The in-memory adapter [checks uniqueness itself](../architecture.md#what-the-example-simplifies).
 
 Details: [Repositories](../repository.md)

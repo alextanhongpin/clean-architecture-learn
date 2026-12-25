@@ -2,7 +2,7 @@
 
 ## Overview
 
-An in-process storage adapter, in the place a Postgres adapter would take. It serves both features: it stores users, events and notification results, and implements the storage interfaces declared in [`internal/usecase/accounts`](../../usecase/accounts/README.md) and [`internal/usecase/notifications`](../../usecase/notifications/README.md), which are imported as `accountsuc` and `notificationsuc`. It returns domain errors. Data is lost when the process stops.
+An in-process storage adapter that needs no database. It passes the same [tests](../storagetest/README.md) as the [Postgres adapter](../postgres/README.md). It serves both features: it stores users, events and notification results, and implements the storage interfaces declared in [`internal/usecase/accounts`](../../usecase/accounts/README.md) and [`internal/usecase/notifications`](../../usecase/notifications/README.md), which are imported as `accountsuc` and `notificationsuc`. It returns domain errors. Data is lost when the process stops.
 
 ## Interface
 
@@ -15,13 +15,15 @@ An in-process storage adapter, in the place a Postgres adapter would take. It se
   - `CreateUser(ctx, user) error`: returns `accounts.ErrEmailTaken` if the email is in use. `[memory.go:Tx.CreateUser]`
   - `UserByID(ctx, id) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the ID. `[memory.go:Tx.UserByID]`
   - `UserByTokenHash(ctx, hash) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the hash. `[memory.go:Tx.UserByTokenHash]`
-  - `UpdateUser(ctx, user) error`: returns `accounts.ErrUserNotFound` if the user is not stored. `[memory.go:Tx.UpdateUser]`
+  - `UpdateUser(ctx, user) error`: replaces a user that was loaded or created in the same transaction. `[memory.go:Tx.UpdateUser]`
   - `AppendEvents(ctx, events...) error`: adds events to the outbox on commit. `[memory.go:Tx.AppendEvents]`
 
 ## Invariants
 
 - User changes and events are committed together, and only if `fn` returns nil. `[memory.go:DB.InTx]`
-- Transactions run one at a time. `fn` must not call methods on the same `DB`, or it deadlocks. `[memory.go:DB.InTx]`
+- If a method of `Tx` returned an error and `fn` returns nil, `InTx` returns the first such error and stores nothing. `[memory.go:Tx.remember]`
+- `UpdateUser` returns a plain error for a user that was not loaded or created in the same transaction. `[memory.go:Tx.UpdateUser]`
+- Transactions run one at a time, so there are no conflicts and `fn` runs once. `fn` must not call methods on the same `DB`, or it deadlocks. `[memory.go:DB.InTx]`
 - `DB` methods are safe for concurrent use. `Tx` has no locking of its own. `[memory.go:DB]` `[memory.go:Tx]`
 - `CreateUser` enforces unique emails; `UpdateUser` does not check them. `[memory.go:Tx.CreateUser]` `[memory.go:Tx.UpdateUser]`
 - `CreateUser` returns an error if the ID is already stored. It is not a domain error, so the API answers 500. `[memory.go:Tx.CreateUser]`
@@ -49,4 +51,4 @@ An in-process storage adapter, in the place a Postgres adapter would take. It se
 
 From the repository root:
 
-- Run: `go test ./internal/adapter/memory/...`
+- Run: `go test ./internal/adapter/memory/...`. `TestStorage` runs the shared tests. The other tests cover only what is special about this adapter.

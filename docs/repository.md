@@ -1,6 +1,6 @@
 # Repositories and adapters
 
-A repository turns stored data into domain types and back. It is an adapter, not a table wrapper. Code: [`internal/adapter/memory`](../internal/adapter/memory). The example [has no database](architecture.md#what-the-example-simplifies), so the SQL and Postgres parts below describe what a real adapter would do.
+A repository turns stored data into domain types and back. It is an adapter, not a table wrapper. Code: [`internal/adapter/postgres`](../internal/adapter/postgres), and [`internal/adapter/memory`](../internal/adapter/memory), which needs no database. Both pass the [same tests](testing.md#storage-tests). The server [still uses the in-memory one](architecture.md#what-the-example-simplifies).
 
 ## Shape
 
@@ -27,17 +27,28 @@ A full update is simple, and fast enough in Postgres for most rows. Use a partia
 
 Give it a specific name, such as `UpdateRemarks`. A generic "update non-zero fields" cannot tell *unset* from *set to empty*.
 
-If a rule depends on the current value, such as a balance, lock the row (`SELECT … FOR UPDATE`) or put the condition in the `WHERE` clause and check the affected rows. Loading, changing and saving without a lock loses updates.
+If a rule depends on the current value, such as a balance, lock the row (`SELECT … FOR UPDATE`) or put the condition in the `WHERE` clause and check the affected rows. Loading, changing and saving without either loses updates.
+
+A version number is a general form of that condition. The Postgres adapter uses it for users:
+
+```sql
+UPDATE users SET ..., version = version + 1 WHERE id = $1 AND version = $2
+```
+
+If no row was changed, another transaction was faster. The adapter then rolls back and runs the callback again, so the use case decides on fresh data. The version stays inside the adapter. See [ADR 066](adr/ADR-066-version-check.md).
 
 ## Uniqueness
 
 Do not check first and then insert: another request can insert in between. Let the database constraint decide, and translate the violation:
 
 ```go
-if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_key" {
+pqErr := new(pq.Error)
+if errors.As(err, &pqErr) && pqErr.Code == "23505" && pqErr.Constraint == "users_email_key" {
 	return accounts.ErrEmailTaken
 }
 ```
+
+Name the constraint in the schema, and check the name. Any other violation, such as a duplicate ID, is a bug and stays a plain error. After a violation, Postgres refuses every further statement in the transaction, so the callback must [return the error](usecase.md#transactions).
 
 The use case then sees a domain error and never a database one. Checking first is only useful as an early hint to the user. The in-memory adapter is [an exception](architecture.md#what-the-example-simplifies).
 
@@ -50,7 +61,7 @@ ListUsers(ctx context.Context, after accounts.UserID, limit int) (UserPage, erro
 ```
 
 - A separate read type also keeps secrets out of responses.
-- Sort, filter and page in the query. For a ranking, one query can compute the ordered IDs and a second can load the rows. The in-memory adapter has no query, so it sorts and pages in Go. The example has no filter.
+- Sort, filter and page in the query. For a ranking, one query can compute the ordered IDs and a second can load the rows. The Postgres adapter does this in `ListUsers`. The in-memory adapter has no query, so it sorts and pages in Go. The example has no filter.
 - Return a page as a slice, with the cursor for the next page. The cursor is empty on the last page.
 - Continue after the last row returned, not at an offset. Rows added earlier in the list then do not shift later pages. Sort by a unique column last, such as the ID, so that rows with equal names keep a fixed order.
 - The cursor here is the ID of the last user, and the adapter looks up that user's name. This keeps names out of URLs and logs. It works because users are never renamed or deleted.

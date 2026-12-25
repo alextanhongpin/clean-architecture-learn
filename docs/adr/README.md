@@ -15,6 +15,7 @@
 | [063](ADR-063-authorization.md) | Authorize at the edge, check ownership with the data | 018, 021, 029, 050 |
 | [064](ADR-064-testing.md) | Test through real code, fake only the edges | 043, 046 |
 | [065](ADR-065-events-between-features.md) | `cmd/` connects features, and tokens are not stored | |
+| [066](ADR-066-version-check.md) | A version check prevents lost updates | |
 
 ADRs 001–052 were merged into 053–064, because many repeated each other and all shared one placeholder example. Numbers are not reused. The originals are in git history: `git show df235a7:docs/adr/`.
 

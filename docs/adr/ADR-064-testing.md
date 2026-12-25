@@ -12,6 +12,6 @@ Test the domain directly, use cases with an in-memory adapter and a controlled c
 
 ## Consequences
 
-Refactoring breaks fewer tests. The in-memory adapter is code to maintain. In the example it is [the only storage adapter](../architecture.md#what-the-example-simplifies), so no test uses a real database.
+Refactoring breaks fewer tests. The in-memory adapter is code to maintain, and it could drift from the Postgres adapter. Both therefore run the [same storage tests](../testing.md#storage-tests). The tests of the Postgres adapter use a real database, and are skipped when there is none. `make test-postgres` runs them.
 
 Details: [Testing](../testing.md)

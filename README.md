@@ -1,6 +1,6 @@
 # Clean architecture in Go
 
-A small, runnable example of clean architecture and domain-driven design, with the notes behind it. It uses Go's own features (packages, implicit interfaces, function types, generics) instead of a framework, and has no dependencies.
+A small, runnable example of clean architecture and domain-driven design, with the notes behind it. It uses Go's own features (packages, implicit interfaces, function types, generics) instead of a framework. Its only dependency is the Postgres driver, `lib/pq`.
 
 The example has two features. Accounts registers a user and confirms their email address within five minutes. Notifications sends the mail with the confirmation token.
 
@@ -10,7 +10,8 @@ You need Go 1.25 or later.
 
 ```sh
 make run    # listens on localhost:8080; set ADDR to change it
-make test
+make test   # skips the tests that need Postgres
+make test-postgres   # runs all tests, with Postgres in Docker
 ```
 
 ```sh
@@ -25,7 +26,7 @@ The list comes in pages of 50. Set `limit` (1 to 100) to change that. If `next` 
 
 Mail is printed to stdout. An address that ends in `@invalid.example` is rejected and gets none.
 
-Data is kept in memory and is lost when the server stops. There is no authentication.
+The server keeps data in memory, so it is lost when the server stops. There is also a Postgres adapter, but the server does not use it yet. There is no authentication.
 
 ## Read the code
 
@@ -33,7 +34,7 @@ Follow one request from the inside out:
 
 1. [`internal/domain/accounts/user.go`](internal/domain/accounts/user.go): the rules
 2. [`internal/usecase/accounts/account.go`](internal/usecase/accounts/account.go): the steps, the transaction and the interfaces they need
-3. [`internal/adapter/memory/memory.go`](internal/adapter/memory/memory.go): storage that satisfies those interfaces
+3. [`internal/adapter/memory/memory.go`](internal/adapter/memory/memory.go): storage that satisfies those interfaces. [`internal/adapter/postgres`](internal/adapter/postgres) does the same with a database
 4. [`internal/controller/http.go`](internal/controller/http.go): HTTP in and out
 5. [`cmd/server/main.go`](cmd/server/main.go): connects everything
 
@@ -55,6 +56,7 @@ Each code directory has a README that lists its interface, invariants and side e
 - Imports point inwards, towards the domain, and features do not import each other. `[internal/dependency_test.go:TestDependencyRule]`
 - A user change and its events are saved in one transaction. `[internal/usecase/accounts/account.go:UnitOfWork]`
 - Events are delivered at least once while the process runs, so handlers must be idempotent. `[internal/adapter/memory/memory.go:DB.Relay]`
+- Both storage adapters pass the same tests, and only the Postgres adapter imports the driver. `[internal/adapter/storagetest/storagetest.go:Run]` `[internal/dependency_test.go:allowed]`
 - Only the hash of a confirmation token is stored, and the raw token is never logged. `[internal/domain/accounts/value.go:HashToken]` `[internal/domain/secret.go:Secret]`
 
 ### Global side effects
@@ -68,7 +70,7 @@ Each code directory has a README that lists its interface, invariants and side e
 | [Architecture](docs/architecture.md) | When to use it, layers, Go features, packages, mapping |
 | [Domain](docs/domain.md) | Entities, aggregates, value objects, domain services |
 | [Use cases](docs/usecase.md) | Transactions, interfaces, events, transaction scripts |
-| [Repositories](docs/repository.md) | Reads, writes, uniqueness, partial updates |
+| [Repositories](docs/repository.md) | Reads, writes, lost updates, uniqueness |
 | [Controllers](docs/controller.md) | HTTP, authorization, health, metrics |
 | [Errors and validation](docs/errors.md) | Error kinds, translation, what to check where |
 | [Testing](docs/testing.md) | What to test in each layer |

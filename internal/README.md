@@ -14,5 +14,5 @@ notifications. Features do not import each other. See [Architecture](../docs/arc
 - sync: [./sync/README.md](./sync/README.md) - Concurrency helpers with no business meaning.
 
 ## Verification
-- Run: `go test ./internal/...`
+- Run: `go test ./internal/...`. Tests that need Postgres are skipped unless `TEST_DATABASE_URL` is set.
 - Import rule only: `go test ./internal`. A new package, or a third-party import, must be added to `allowed`. `[dependency_test.go:allowed]`

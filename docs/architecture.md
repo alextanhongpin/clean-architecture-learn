@@ -33,8 +33,8 @@ Other names you may meet for the same things:
 | Simplification | Why |
 | --- | --- |
 | No authentication or authorization | The server is meant for localhost only. [ADR 063](adr/ADR-063-authorization.md) says where the checks belong |
-| An in-memory adapter instead of a database, so its tests have no real database either | It takes the place of a Postgres adapter: it maps rows to domain types and failures to domain errors, with no dependencies |
-| The adapter checks that an email is unique before it inserts | Transactions run one at a time under a lock, so nothing can insert in between |
+| The server keeps its data in memory | There is a Postgres adapter, `adapter/postgres`, but only tests use it so far. Both adapters pass the same tests |
+| The in-memory adapter checks that an email is unique before it inserts | Transactions run one at a time under a lock, so nothing can insert in between |
 | A duplicate user ID is a plain error, so the API answers 500 | It is a bug in the caller, not a business rule |
 | Mail is printed to stdout, with the raw token | `adapter/mail` takes the place of a mail provider. It rejects addresses that end in `@invalid.example`, so that you can try that path |
 
@@ -44,13 +44,13 @@ These docs make claims about how the design behaves with a real database, with s
 
 | # | Claim | Where it is made | Result |
 | --- | --- | --- | --- |
-| C1 | A storage adapter can be replaced without changing the domain or the use cases | [ADR 054](adr/ADR-054-consumer-interfaces.md), [ADR 059](adr/ADR-059-storage-adapter.md) | Untested: there has only ever been one storage adapter |
-| C2 | A use case can own a transaction without knowing how it works, and the transaction can safely run again | [ADR 058](adr/ADR-058-use-cases.md), [Use cases](usecase.md#transactions) | Untested: a test only simulates the retry |
-| C3 | The database decides uniqueness, and the adapter translates the violation | [ADR 059](adr/ADR-059-storage-adapter.md), [Repositories](repository.md#uniqueness) | Untested: the in-memory adapter checks first and inserts second |
-| C4 | A lock or a condition prevents lost updates when a rule depends on the current value | [Repositories](repository.md#writes) | Untested: two transactions never overlap |
+| C1 | A storage adapter can be replaced without changing the domain or the use cases | [ADR 054](adr/ADR-054-consumer-interfaces.md), [ADR 059](adr/ADR-059-storage-adapter.md) | Holds in part. `TestStorage` in `adapter/memory` and `adapter/postgres` runs the same tests on both adapters, and no use case or domain rule mentions Postgres. But the storage contract had to become stricter: a callback must return every error from the store, and may only update a user from its own transaction. ADR 058 is corrected |
+| C2 | A use case can own a transaction without knowing how it works, and the transaction can safely run again | [ADR 058](adr/ADR-058-use-cases.md), [Use cases](usecase.md#transactions) | Holds. In `TestInTxRunsAgainOnVersionConflict` in `adapter/postgres`, two real transactions overlap. The callback runs twice and leaves one change and one event. `TestInTxGivesUp` shows that five conflicts in a row store nothing |
+| C3 | The database decides uniqueness, and the adapter translates the violation | [ADR 059](adr/ADR-059-storage-adapter.md), [Repositories](repository.md#uniqueness) | Holds with Postgres. In `TestConcurrentRegisterSameEmail` in `adapter/postgres`, 20 requests register one email: one succeeds and 19 get `ErrEmailTaken`. The in-memory adapter still checks first and inserts second |
+| C4 | A lock or a condition prevents lost updates when a rule depends on the current value | [Repositories](repository.md#writes) | A condition holds: the [version check](adr/ADR-066-version-check.md), tested by `TestConcurrentConfirmSameToken` in `adapter/postgres`. A lock is untested, because no use case needs one |
 | C5 | No event is lost if the outbox is as durable as the data | [ADR 062](adr/ADR-062-outbox.md) | Untested: stopping the process loses both |
 | C6 | Handlers cope with an event that is delivered twice | [ADR 062](adr/ADR-062-outbox.md), [Use cases](usecase.md#events-and-the-outbox) | Holds, [except in four cases](#when-a-second-mail-is-sent). `TestRedeliverySendsOneMail` in `usecase/notifications` and `TestTokenWorksAfterRedelivery` in `cmd/server` deliver one event twice |
-| C7 | Reads sort, filter and page in the query | [ADR 060](adr/ADR-060-read-models.md), [Repositories](repository.md#reads) | Untested: the list has pages, but the in-memory adapter has no query. It copies every user and sorts them in Go. Nothing filters |
+| C7 | Reads sort, filter and page in the query | [ADR 060](adr/ADR-060-read-models.md), [Repositories](repository.md#reads) | Sorting and paging in the query hold. In `TestPagesAreComplete` in `adapter/postgres`, pages of 100 return each of 10,000 users exactly once while others register. Streaming was dropped by choice for lists served in pages, not disproved, and ADR 060 is corrected. Filtering is untested, because nothing needs a filter |
 | C8 | Features do not import each other. They share events, or are connected in `cmd/` | [Packages](#packages-by-layer-or-by-feature) | Holds for imports: `TestDependencyRule` and `TestForbidden` in `internal`. Notifications still calls Accounts once at run time, through `cmd/`, and no test can see that. The rule in [Use cases](usecase.md#responsibilities) is corrected |
 
 ### When a second mail is sent
@@ -62,7 +62,7 @@ Sending each mail exactly once is not possible with an outside mail system. An e
 - the mail system accepts the mail, but its answer is late or lost
 - the relay loses its database connection during a send, and another server process delivers the same event
 
-Only the token in the newest mail works. `TestSecondMailWhenResultIsLost` in `usecase/notifications` covers the first three cases. The last one is untested, and cannot happen with the in-memory adapter.
+Only the token in the newest mail works. `TestSecondMailWhenResultIsLost` in `usecase/notifications` covers the first three cases. The last one is untested, because it needs a network fault. It cannot happen with the in-memory adapter.
 
 ## Go features that carry the design
 
@@ -71,7 +71,7 @@ Only the token in the newest mail works. `TestSecondMailWhenResultIsLost` in `us
 | A package is the layer boundary | Layer annotations and frameworks. Two files in one package are *not* two layers | `internal/dependency_test.go` |
 | `internal/` | Documentation that says "do not import this" | `internal/` |
 | Implicit interfaces, declared by the consumer | A shared `ports` package | `accountsuc.AccountStore`, `controller.Accounts` |
-| Compile-time assertion, `var _ Port = (*Impl)(nil)` | An `implements` keyword | `adapter/memory` |
+| Compile-time assertion, `var _ Port = (*Impl)(nil)` | An `implements` keyword | `adapter/memory`, `adapter/postgres` |
 | Function types | Factories, and one-method interfaces whose implementation is a closure | `accountsuc.UnitOfWork`, `notificationsuc.IssueFunc`, `WithClock` |
 | Unexported fields plus a state struct | Setters per field, builders, 80-argument constructors | `accounts.User`, `accounts.UserState` |
 | Defined types | Primitive obsession | `accounts.UserID`, `accounts.Email` |
@@ -100,7 +100,7 @@ internal/
     accounts/  notifications/
   usecase/
     accounts/  notifications/
-  adapter/     memory/  mail/
+  adapter/     memory/  postgres/  mail/
   controller/
 ```
 

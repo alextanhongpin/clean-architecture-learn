@@ -65,7 +65,9 @@ type UnitOfWork func(ctx context.Context, fn func(context.Context, AccountStore)
 
 - The callback receives a store bound to the transaction. This makes it visible in the signature, unlike a transaction hidden in `context.Context`.
 - Returning an error rolls back. There is no `Commit` to forget.
-- The callback must be safe to repeat, because a database adapter may retry it. Load the aggregate inside the callback, or take the events of a new one before it starts.
+- If the store returns an error, the callback must return it. Postgres refuses to commit after a failed statement. Both adapters remember the first error and do not commit, so a test on the in-memory adapter finds the mistake too.
+- Update only a user that was loaded or created in the same callback. Both adapters reject any other.
+- The callback must be safe to repeat, because the Postgres adapter runs it again when [another transaction changed the same user](adr/ADR-066-version-check.md). Load the aggregate inside the callback, or take the events of a new one before it starts.
 - Do not call external APIs inside it. Record an event instead.
 
 There is no need for a unit of work that tracks new, changed and deleted objects. That solves an ORM problem.
@@ -89,7 +91,7 @@ The lookup must come first. Otherwise a repeated event would replace the hash, a
 
 A temporary failure stores nothing, so the relay tries again a second later. Until it succeeds, all later events wait. Give each delivery a time limit, as `cmd/server` does, so that a call that hangs does not stop the relay forever.
 
-This holds only if the outbox is stored as durably as the data. The example keeps both in memory, so stopping the server loses undelivered events along with the users.
+This holds only if the outbox is stored as durably as the data. The server keeps both in memory, so stopping the server loses undelivered events along with the users.
 
 ## Inputs and outputs
 

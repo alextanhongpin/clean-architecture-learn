@@ -37,16 +37,16 @@ Kept by this package:
 - `Register` validates through `accounts.NewUser` before it opens a transaction, and returns an empty ID on any error. `[account.go:Account.Register]`
 - Domain and store errors are returned unwrapped. `[account.go:Account.Register]` `[account.go:Account.ConfirmEmail]`
 
-Required of adapters (documented contracts, not checked by the compiler):
+Required of adapters (documented contracts, not checked by the compiler, but tested on every storage adapter by [`storagetest`](../../adapter/storagetest/README.md)):
 
 - `UnitOfWork` commits when the callback returns nil and rolls back otherwise. The callback uses only the store it is given, and returns any error that the store returns. `[account.go:UnitOfWork]`
-- `CreateUser` returns `accounts.ErrEmailTaken` when the email is in use. `UserByID`, `UserByTokenHash` and `UpdateUser` return `accounts.ErrUserNotFound` when there is no match. An empty hash matches nobody. `[account.go:AccountStore]`
+- `CreateUser` returns `accounts.ErrEmailTaken` when the email is in use. `UserByID` and `UserByTokenHash` return `accounts.ErrUserNotFound` when there is no match. An empty hash matches nobody. `[account.go:AccountStore]`
 - `ListUsers` returns at most `limit` users, sorted by name, byte by byte, then ID. It starts after the user with ID `after`, or at the first user when `after` is empty. `[account.go:UserLister]`
 - `ListUsers` returns `accounts.ErrCursorUnknown` when no user has the ID `after`. `[account.go:UserLister]`
 - Callers of `ListUsers` pass a `limit` of at least 1. The use case does not check it. `[account.go:UserLister]`
 - `UnitOfWork` may roll back and run the callback again. Callbacks here are safe to repeat: `Register` takes the events before the transaction, and `IssueToken` and `ConfirmEmail` reload the user each time. `[account.go:UnitOfWork]` `[account.go:Account.Register]` `[account.go:Account.IssueToken]` `[account.go:Account.ConfirmEmail]`
-- The transaction must stop two `ConfirmEmail` calls from using one token at the same time, for example with a row lock. Otherwise both can succeed and record `EmailConfirmed` twice. `[account.go:Account.ConfirmEmail]`
-- `UpdateUser` must save empty fields too, because confirming clears the token hash. The user must have been loaded or created in the same transaction. `[account.go:AccountStore]`
+- The transaction must stop two `ConfirmEmail` calls from using one token at the same time, for example with a [version check](../../../docs/adr/ADR-066-version-check.md). Otherwise both can succeed and record `EmailConfirmed` twice. `[account.go:Account.ConfirmEmail]`
+- `UpdateUser` must save empty fields too, because confirming clears the token hash. It returns an error without a domain kind for a user that was not loaded or created in the same transaction. `[account.go:AccountStore]`
 
 ## Side Effects
 
