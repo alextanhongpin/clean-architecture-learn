@@ -12,6 +12,6 @@ Specific domain errors wrap a kind with `%w`. Several are combined with `errors.
 
 ## Consequences
 
-New errors need no controller change. Every new kind does.
+New errors need no controller change. Every new kind does. An error that can only be a bug, such as a [duplicate user ID](../architecture.md#what-the-example-simplifies), is not translated.
 
 Details: [Errors](../errors.md)

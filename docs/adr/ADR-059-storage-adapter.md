@@ -12,6 +12,6 @@ Use one struct per data source. It maps rows to domain types and database errors
 
 ## Consequences
 
-Construction is simple. The struct can grow large, so split it into files.
+Construction is simple. The struct can grow large, so split it into files. The in-memory adapter [checks uniqueness itself](../architecture.md#what-the-example-simplifies).
 
 Details: [Repositories](../repository.md)

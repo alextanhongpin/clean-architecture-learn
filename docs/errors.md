@@ -11,7 +11,7 @@ var ErrConflict = errors.New("conflict")
 var ErrEmailTaken = fmt.Errorf("%w: email is taken", ErrConflict)
 ```
 
-- The domain and use cases match the specific error: `errors.Is(err, domain.ErrEmailTaken)`.
+- Code that reacts to one case matches the specific error: `errors.Is(err, domain.ErrEmailTaken)`. Here only the tests do, because the use cases return every error as it is.
 - The controller matches the kind: `errors.Is(err, domain.ErrConflict)` becomes 409. A new specific error needs no change there.
 
 `errors.Is` takes the error first and the target second. Swapping them compiles, and then fails to match wrapped errors.
@@ -24,6 +24,8 @@ var ErrEmailTaken = fmt.Errorf("%w: email is taken", ErrConflict)
 | Use case | Nothing. It returns domain errors as they are | |
 | Controller | A domain error kind | A status code and message |
 | Controller | Anything else | 500 with a generic message, and a log entry |
+
+A constraint violation that can only be a bug stays a plain error, such as a [duplicate user ID](architecture.md#what-the-example-simplifies).
 
 Unknown errors may contain connection strings or SQL, so never send them to a client.
 
@@ -44,8 +46,10 @@ There are two checks, and they answer different questions.
 | Question | Is this request complete and well formed? | Is this allowed? |
 | Where | Controller | Domain constructors and methods |
 | Examples | Required field, wrong type, body too large | Email format, minimum age, expired token |
-| Reports | Every bad field, by name | A domain error |
+| Reports | Every missing field, by name | A domain error |
 | Status here | 400 | 422, 404, 409 or 410 |
+
+A body that does not decode, because of a wrong type or its size, gets one general message without a field name.
 
 The domain never relies on the controller having checked first, because a CLI or consumer may call it too.
 

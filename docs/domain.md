@@ -55,7 +55,7 @@ An aggregate is a group of objects that must change together. Its root is the on
 - Change one aggregate per transaction. Tell others with an [event](usecase.md#events-and-the-outbox).
 - A post and its comments are usually two aggregates, because commenting does not need the post's rules.
 
-When a rule needs a computed value, give that value a name instead of passing a raw map or integer around:
+When a rule needs a computed value, give that value a name instead of passing a raw map or integer around. For example, in a shop:
 
 ```go
 // The repository returns OrderQuota, not map[string]int64.
@@ -69,7 +69,7 @@ func (q OrderQuota) Allow() error {
 }
 ```
 
-A *collection* is only a list of entities, possibly with a rule such as "unique" or "at most 5". Use a named slice type, `type Expenses []Expense`, when it earns methods such as `Total`.
+A *collection* is only a list of entities, possibly with a rule such as "unique" or "at most 5". Use a named slice type when it earns its own methods. An expense tracker could have `type Expenses []Expense` with a `Total` method.
 
 ## Value objects
 
@@ -83,8 +83,9 @@ func (e Email) Validate() error { ... }
 
 Go cannot make an invalid value impossible: `var e Email` and `Email("junk")` always compile, and wrapping the string in a struct does not stop the zero value. So:
 
-- Use a defined type with value receivers and a `Validate` method. It works with `==`, map keys, JSON and SQL without extra code. A secret is the exception: `domain.Token` refuses to be marshalled, so an adapter copies it with `string(t)`.
-- The entity that owns the value calls `Validate`, so rules are checked in one place.
+- Use a defined type with value receivers. It works with `==`, map keys, JSON and SQL without extra code. A secret is the exception: `domain.Token` refuses to be marshalled, so an adapter copies it with `string(t)`.
+- Add a `Validate` method when the value has a format to check, as `Email` does. The entity that owns the value calls it, so rules are checked in one place.
+- `UserID` and `Token` have no `Validate`, because the use case generates them. `NewUser` only checks that the token is not empty.
 - Use a struct with unexported fields when a value has several parts, such as `Money`, or must not be built elsewhere.
 - Redact secrets in the type itself, as `domain.Token` does. A struct that keeps one in an unexported field needs its own `Format`, as `domain.User` has, because `fmt` cannot call methods on unexported fields.
 
@@ -98,13 +99,13 @@ Group fields that change together into one value object. This is also a good fir
 
 ## Domain services
 
-Use a function when a rule spans several entities or belongs to none of them:
+Use a function when a rule spans several entities or belongs to none of them. For example, in a shop:
 
 ```go
 func CanCheckout(o *Order, c *Customer) error
 ```
 
-- Name it after the rule, not `OrderService`. A name that states a fact reads best: `PaymentMethodMustBeActive`.
+- Name it after the rule, not `OrderService`. A name that states a fact reads best, such as `PaymentMethodMustBeActive` in the same shop.
 - Pass in the entities. The use case loads and saves them.
 - Use a struct only to hold a dependency such as a clock.
 - If most rules end up here, the entities have become plain data. Move the rules back.

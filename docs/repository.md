@@ -1,10 +1,10 @@
 # Repositories and adapters
 
-A repository turns stored data into domain types and back. It is an adapter, not a table wrapper. Code: [`internal/adapter/memory`](../internal/adapter/memory).
+A repository turns stored data into domain types and back. It is an adapter, not a table wrapper. Code: [`internal/adapter/memory`](../internal/adapter/memory). The example [has no database](architecture.md#what-the-example-simplifies), so the SQL and Postgres parts below describe what a real adapter would do.
 
 ## Shape
 
-- Use one storage struct per data source, with methods such as `CreateUser` and `CreateProduct`. Do not create one per table: most operations need several.
+- Use one storage struct per data source, with methods such as `CreateUser` and, in a shop, `CreateProduct`. Do not create one per table: most operations need several.
 - The [use case declares the interface](usecase.md#interfaces-belong-here). There is no `repository` interface package.
 - Name adapters after the technology: `postgres.DB`, not `UserRepositoryImpl`.
 - Combine sources by embedding (`struct{ *Postgres; *Redis }`) if callers should not care which one answers.
@@ -39,7 +39,7 @@ if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "u
 }
 ```
 
-The use case then sees a domain error and never a database one. Checking first is only useful as an early hint to the user.
+The use case then sees a domain error and never a database one. Checking first is only useful as an early hint to the user. The in-memory adapter is [an exception](architecture.md#what-the-example-simplifies).
 
 ## Reads
 

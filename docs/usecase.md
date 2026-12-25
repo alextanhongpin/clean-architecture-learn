@@ -76,7 +76,7 @@ Sending an email inside the transaction can send it for a user that is then roll
 2. The use case appends it to an outbox in the same transaction.
 3. A relay reads the outbox, delivers each event, and then removes it.
 
-Delivery is *at least once*, so handlers must be safe to repeat.
+Delivery is *at least once*, so handlers must be safe to repeat. A repeated event makes `sendMail` print the same token again, which does no harm.
 
 This holds only if the outbox is stored as durably as the data. The example keeps both in memory, so stopping the server loses undelivered events along with the users.
 
@@ -88,7 +88,7 @@ This holds only if the outbox is stored as durably as the data. The example keep
 
 ## Transaction scripts
 
-When there is no rule to protect, one query is better than load, change and save:
+When there is no rule to protect, one query is better than load, change and save. For example, in a library:
 
 ```go
 func (l *Library) BlockMember(ctx context.Context, by LibrarianID, member MemberID) error {
@@ -100,7 +100,7 @@ Use this for bulk changes, fields without rules such as remarks, and most admin 
 
 ## Third-party services
 
-The use case declares what it needs in domain terms, and an adapter translates. Give a payment provider its own interface rather than hiding it in the repository. If the provider's model is very different from yours, the adapter is also your anti-corruption layer.
+The use case declares what it needs in domain terms, and an adapter translates. Give a payment provider its own interface rather than hiding it in the repository. If the provider's model is very different from yours, the adapter is also your anti-corruption layer. The example [skips this for mail](architecture.md#what-the-example-simplifies).
 
 ## From a feature to code
 

@@ -4,17 +4,19 @@ A controller connects one transport to the use cases. HTTP is the example here. 
 
 ## Responsibilities
 
-Parse, validate, authorize, call one use case, render. It also owns versioning, middleware and localization. It holds no business rules.
+Parse, validate, authorize, call one use case, render. It also owns versioning, middleware and localization, which the example leaves out. It holds no business rules.
 
 ```go
 mux.HandleFunc("POST /users", handle(h, http.StatusCreated, h.register))
 ```
 
-`handle` is generic over the request and response types. Decoding, validation, encoding and error mapping are written once, and each endpoint is a plain function that is easy to test:
+`handle` is generic over the request and response types. Decoding, validation, encoding and error mapping are written once, and each endpoint that takes a JSON body is a plain function that is easy to test:
 
 ```go
 func (h *handler) register(ctx context.Context, r registerRequest) (registerResponse, error)
 ```
+
+`GET /users` has no body to decode, so `listUsers` is an ordinary HTTP handler. It uses the same `respond` and `fail` helpers.
 
 ## Request types
 
@@ -26,6 +28,8 @@ func (h *handler) register(ctx context.Context, r registerRequest) (registerResp
 Prefer a specific endpoint per need over one with every filter. Clients come to depend on each filter you expose.
 
 ## Authorization
+
+The example [has none](architecture.md#what-the-example-simplifies). In a real service:
 
 - **Who are you?** Middleware verifies the session or JWT and passes a typed identity on. Token parsing never reaches the use case.
 - **May you do this at all?** Check roles and scopes here.

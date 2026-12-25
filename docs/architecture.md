@@ -26,6 +26,17 @@ Other names you may meet for the same things:
 - **Adapter**: the implementation. A *primary* adapter calls the application (controller, consumer, CLI). A *secondary* adapter is called by it (Postgres, mailer).
 - **Application service**: a use case.
 
+## What the example simplifies
+
+| Simplification | Why |
+| --- | --- |
+| No authentication or authorization | The server is meant for localhost only. [ADR 063](adr/ADR-063-authorization.md) says where the checks belong |
+| An in-memory adapter instead of a database, so its tests have no real database either | It takes the place of a Postgres adapter: it maps rows to domain types and failures to domain errors, with no dependencies |
+| The adapter checks that an email is unique before it inserts | Transactions run one at a time under a lock, so nothing can insert in between |
+| `GET /users` collects the list instead of streaming it | An error midway can still return an error response. The adapter yields from a snapshot |
+| A duplicate user ID is a plain error, so the API answers 500 | It is a bug in the caller, not a business rule |
+| Mail is a function in `cmd/server`, with no interface or adapter | `sendMail` stands in for a mail adapter by printing to stdout |
+
 ## Go features that carry the design
 
 | Go feature | What it replaces | Where to look |
@@ -40,7 +51,7 @@ Other names you may meet for the same things:
 | `fmt.Formatter`, `slog.LogValuer`, `encoding.TextMarshaler` | Remembering to redact secrets | `domain.Token` |
 | Interface with an unexported method | Enums or class hierarchies for a closed set | `domain.Event` |
 | Error wrapping, `errors.Is`, `errors.Join` | Error codes and custom aggregate errors | `domain/errors.go`, `domain.NewUser` |
-| `iter.Seq2` | Loading a whole table into a slice, or leaking `*sql.Rows` | `usecase.UserLister` |
+| `iter.Seq2` | Loading a whole table into a slice, or leaking `*sql.Rows` | `usecase.UserLister`, although the example [collects the list](#what-the-example-simplifies) |
 | Generics | A copy of decode, validate and encode in each handler | `controller.handle`, `once.Group` |
 | `ServeMux` patterns such as `"POST /users"` | A router dependency | `controller.New` |
 | Useful zero value | A constructor that only makes a map | `memory.DB`, `once.Group` |

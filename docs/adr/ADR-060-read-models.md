@@ -12,6 +12,6 @@ Reads return a view type, streamed with `iter.Seq2`. Sorting, filtering and rank
 
 ## Consequences
 
-Reads are simple and fast. A changed field may need an edit in both models.
+Reads are simple and fast. A changed field may need an edit in both models. The example [collects the list](../architecture.md#what-the-example-simplifies) instead of streaming it.
 
 Details: [Repositories](../repository.md#reads)

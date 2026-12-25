@@ -93,6 +93,9 @@ To stop background work, prefer a blocking `Run(ctx) error`, and let the caller 
 ## Package naming conventions
 
 - Use short, lower-case names without a `go_` prefix, and a shallow tree. Avoid `util` and `common`.
+
+Of the packages named below, only `sync/once` exists in this repository.
+
 - `types/`: pure helpers on the standard library, no I/O. Examples: `types/stringcase`, `types/set`.
 - `sync/`: coordination inside **one process**. Examples: `sync/once`, `sync/ratelimit`.
 - `dsync/`: coordination **between processes** through Redis, etcd or a database. Examples: `dsync/lock`, `dsync/ratelimit`.

@@ -8,7 +8,7 @@ Go always allows a zero value and a conversion from the underlying type, so no d
 
 ## Decision
 
-Use a defined type with a `Validate` method, called by the entity that owns the value. Use a struct when there are several parts. Secrets redact themselves.
+Use a defined type. When the value has a format to check, add a `Validate` method, called by the entity that owns the value. Values that the use case generates, such as `UserID` and `Token`, have none. Use a struct when there are several parts. Secrets redact themselves.
 
 ## Consequences
 
