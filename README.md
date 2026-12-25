@@ -26,8 +26,8 @@ Data is kept in memory and is lost when the server stops. There is no authentica
 
 Follow one request from the inside out:
 
-1. [`internal/domain/user.go`](internal/domain/user.go): the rules
-2. [`internal/usecase/account.go`](internal/usecase/account.go): the steps, the transaction and the interfaces they need
+1. [`internal/domain/accounts/user.go`](internal/domain/accounts/user.go): the rules
+2. [`internal/usecase/accounts/account.go`](internal/usecase/accounts/account.go): the steps, the transaction and the interfaces they need
 3. [`internal/adapter/memory/memory.go`](internal/adapter/memory/memory.go): storage that satisfies those interfaces
 4. [`internal/controller/http.go`](internal/controller/http.go): HTTP in and out
 5. [`cmd/server/main.go`](cmd/server/main.go): connects everything
@@ -42,7 +42,7 @@ Each code directory has a README that lists its interface, invariants and side e
 ### Global invariants
 
 - Imports point inwards, towards the domain. `[internal/dependency_test.go:TestDependencyRule]`
-- A user change and its events are saved in one transaction. `[internal/usecase/account.go:UnitOfWork]`
+- A user change and its events are saved in one transaction. `[internal/usecase/accounts/account.go:UnitOfWork]`
 - Events are delivered at least once while the process runs, so handlers must be idempotent. `[internal/adapter/memory/memory.go:DB.Relay]`
 
 ### Global side effects

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Groups the packages that connect the use cases to infrastructure. Each adapter implements interfaces declared in `internal/usecase`. There is one today: in-memory storage.
+Groups the packages that connect the use cases to infrastructure. Each adapter implements interfaces declared under `internal/usecase`. There is one today: in-memory storage.
 
 ## Subdirectories & Boundaries
 

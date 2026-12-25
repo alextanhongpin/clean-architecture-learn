@@ -1,4 +1,4 @@
-package usecase_test
+package accounts_test
 
 import (
 	"context"
@@ -7,29 +7,29 @@ import (
 	"time"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/usecase"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
 )
 
 type fixture struct {
-	*usecase.Account
+	*accountsuc.Account
 	db  *memory.DB
 	now time.Time
 }
 
 func newFixture() *fixture {
 	f := &fixture{db: new(memory.DB), now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-	inTx := func(ctx context.Context, fn func(context.Context, usecase.AccountStore) error) error {
+	inTx := func(ctx context.Context, fn func(context.Context, accountsuc.AccountStore) error) error {
 		return f.db.InTx(ctx, func(ctx context.Context, tx *memory.Tx) error { return fn(ctx, tx) })
 	}
-	f.Account = usecase.NewAccount(inTx, f.db, usecase.WithClock(func() time.Time { return f.now }))
+	f.Account = accountsuc.NewAccount(inTx, f.db, accountsuc.WithClock(func() time.Time { return f.now }))
 	return f
 }
 
-func (f *fixture) events(t *testing.T) []domain.Event {
+func (f *fixture) events(t *testing.T) []accounts.Event {
 	t.Helper()
-	var events []domain.Event
-	err := f.db.Relay(t.Context(), func(_ context.Context, e domain.Event) error {
+	var events []accounts.Event
+	err := f.db.Relay(t.Context(), func(_ context.Context, e accounts.Event) error {
 		events = append(events, e)
 		return nil
 	})
@@ -39,7 +39,7 @@ func (f *fixture) events(t *testing.T) []domain.Event {
 	return events
 }
 
-func (f *fixture) register(t *testing.T) domain.Token {
+func (f *fixture) register(t *testing.T) accounts.Token {
 	t.Helper()
 	if _, err := f.Register(t.Context(), "Ann", "ann@example.com"); err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func (f *fixture) register(t *testing.T) domain.Token {
 	if len(events) != 1 {
 		t.Fatalf("got %d events, want 1", len(events))
 	}
-	return events[0].(domain.UserRegistered).Token
+	return events[0].(accounts.UserRegistered).Token
 }
 
 func TestRegisterThenConfirm(t *testing.T) {
@@ -63,8 +63,8 @@ func TestRegisterThenConfirm(t *testing.T) {
 			t.Errorf("got %+v, %v; want a confirmed user", user, err)
 		}
 	}
-	if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, domain.ErrUserNotFound) {
-		t.Errorf("reusing a token = %v, want %v", err, domain.ErrUserNotFound)
+	if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, accounts.ErrUserNotFound) {
+		t.Errorf("reusing a token = %v, want %v", err, accounts.ErrUserNotFound)
 	}
 }
 
@@ -72,8 +72,8 @@ func TestRegisterDuplicateEmailLeavesNoEvent(t *testing.T) {
 	f := newFixture()
 	f.register(t)
 
-	if _, err := f.Register(t.Context(), "Bob", "ann@example.com"); !errors.Is(err, domain.ErrEmailTaken) {
-		t.Fatalf("Register() = %v, want %v", err, domain.ErrEmailTaken)
+	if _, err := f.Register(t.Context(), "Bob", "ann@example.com"); !errors.Is(err, accounts.ErrEmailTaken) {
+		t.Fatalf("Register() = %v, want %v", err, accounts.ErrEmailTaken)
 	}
 	if events := f.events(t); len(events) != 0 {
 		t.Errorf("rolled back transaction published %d events", len(events))
@@ -83,10 +83,10 @@ func TestRegisterDuplicateEmailLeavesNoEvent(t *testing.T) {
 func TestConfirmEmailExpired(t *testing.T) {
 	f := newFixture()
 	token := f.register(t)
-	f.now = f.now.Add(domain.ConfirmWithin + time.Second)
+	f.now = f.now.Add(accounts.ConfirmWithin + time.Second)
 
-	if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, domain.ErrTokenExpired) {
-		t.Errorf("ConfirmEmail() = %v, want %v", err, domain.ErrTokenExpired)
+	if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, accounts.ErrTokenExpired) {
+		t.Errorf("ConfirmEmail() = %v, want %v", err, accounts.ErrTokenExpired)
 	}
 }
 
@@ -95,8 +95,8 @@ func TestConfirmEmailRejectsEmptyToken(t *testing.T) {
 	if err := f.ConfirmEmail(t.Context(), f.register(t)); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.ConfirmEmail(t.Context(), ""); !errors.Is(err, domain.ErrTokenRequired) {
-		t.Errorf("ConfirmEmail() = %v, want %v", err, domain.ErrTokenRequired)
+	if err := f.ConfirmEmail(t.Context(), ""); !errors.Is(err, accounts.ErrTokenRequired) {
+		t.Errorf("ConfirmEmail() = %v, want %v", err, accounts.ErrTokenRequired)
 	}
 }
 
@@ -105,7 +105,7 @@ func TestConfirmEmailRejectsEmptyToken(t *testing.T) {
 func TestRetriedTransactionKeepsEvents(t *testing.T) {
 	db := new(memory.DB)
 	errRetry := errors.New("serialization failure")
-	inTx := func(ctx context.Context, fn func(context.Context, usecase.AccountStore) error) error {
+	inTx := func(ctx context.Context, fn func(context.Context, accountsuc.AccountStore) error) error {
 		attempt := func(commit error) error {
 			return db.InTx(ctx, func(ctx context.Context, tx *memory.Tx) error {
 				if err := fn(ctx, tx); err != nil {
@@ -119,7 +119,7 @@ func TestRetriedTransactionKeepsEvents(t *testing.T) {
 		}
 		return attempt(nil)
 	}
-	f := &fixture{Account: usecase.NewAccount(inTx, db), db: db}
+	f := &fixture{Account: accountsuc.NewAccount(inTx, db), db: db}
 
 	token := f.register(t) // Fails unless exactly one event was recorded.
 	if err := f.ConfirmEmail(t.Context(), token); err != nil {

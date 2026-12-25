@@ -2,18 +2,18 @@
 
 ## Overview
 
-An in-process storage adapter, in the place a Postgres adapter would take. It stores user state, implements the storage interfaces declared in `internal/usecase`, and returns domain errors. Data is lost when the process stops.
+An in-process storage adapter, in the place a Postgres adapter would take. It stores user state, implements the storage interfaces declared in [`internal/usecase/accounts`](../../usecase/accounts/README.md), which is imported as `accountsuc`, and returns domain errors. Data is lost when the process stops.
 
 ## Interface
 
 - `DB`: the database. The zero value is ready to use. `[memory.go:DB]`
   - `InTx(ctx, fn) error`: runs `fn` in a transaction. `[memory.go:DB.InTx]`
-  - `ListUsers(ctx) iter.Seq2[usecase.UserView, error]`: yields all users; implements `usecase.UserLister`. `[memory.go:DB.ListUsers]`
+  - `ListUsers(ctx) iter.Seq2[accountsuc.UserView, error]`: yields all users; implements `accountsuc.UserLister`. `[memory.go:DB.ListUsers]`
   - `Relay(ctx, handle) error`: passes outbox events to `handle` until the outbox is empty or an error occurs. `[memory.go:DB.Relay]`
-- `Tx`: the data inside a transaction; implements `usecase.AccountStore`. Get one from `InTx`. `[memory.go:Tx]`
-  - `CreateUser(ctx, user) error`: returns `domain.ErrEmailTaken` if the email is in use. `[memory.go:Tx.CreateUser]`
-  - `UserByToken(ctx, token) (*domain.User, error)`: returns `domain.ErrUserNotFound` if no user has the token. `[memory.go:Tx.UserByToken]`
-  - `UpdateUser(ctx, user) error`: returns `domain.ErrUserNotFound` if the user is not stored. `[memory.go:Tx.UpdateUser]`
+- `Tx`: the data inside a transaction; implements `accountsuc.AccountStore`. Get one from `InTx`. `[memory.go:Tx]`
+  - `CreateUser(ctx, user) error`: returns `accounts.ErrEmailTaken` if the email is in use. `[memory.go:Tx.CreateUser]`
+  - `UserByToken(ctx, token) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the token. `[memory.go:Tx.UserByToken]`
+  - `UpdateUser(ctx, user) error`: returns `accounts.ErrUserNotFound` if the user is not stored. `[memory.go:Tx.UpdateUser]`
   - `AppendEvents(ctx, events...) error`: adds events to the outbox on commit. `[memory.go:Tx.AppendEvents]`
 
 ## Invariants

@@ -1,6 +1,6 @@
-// Package usecase coordinates domain objects and storage. It declares the
+// Package accounts coordinates the accounts domain and storage. It declares the
 // interfaces it needs; adapters satisfy them implicitly.
-package usecase
+package accounts
 
 import (
 	"context"
@@ -8,19 +8,19 @@ import (
 	"iter"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
 )
 
 // AccountStore is the storage Account needs inside a transaction.
 type AccountStore interface {
-	// CreateUser returns domain.ErrEmailTaken when the email is in use.
-	CreateUser(context.Context, *domain.User) error
-	// UserByToken returns domain.ErrUserNotFound when no user has the token.
-	UserByToken(context.Context, domain.Token) (*domain.User, error)
-	// UpdateUser returns domain.ErrUserNotFound when the user does not exist.
-	UpdateUser(context.Context, *domain.User) error
+	// CreateUser returns accounts.ErrEmailTaken when the email is in use.
+	CreateUser(context.Context, *accounts.User) error
+	// UserByToken returns accounts.ErrUserNotFound when no user has the token.
+	UserByToken(context.Context, accounts.Token) (*accounts.User, error)
+	// UpdateUser returns accounts.ErrUserNotFound when the user does not exist.
+	UpdateUser(context.Context, *accounts.User) error
 	// AppendEvents writes events to the outbox.
-	AppendEvents(context.Context, ...domain.Event) error
+	AppendEvents(context.Context, ...accounts.Event) error
 }
 
 // UnitOfWork runs fn in one transaction: it commits when fn returns nil and
@@ -30,7 +30,7 @@ type UnitOfWork func(ctx context.Context, fn func(context.Context, AccountStore)
 
 // UserView is a read model. It carries only what readers may see.
 type UserView struct {
-	ID        domain.UserID
+	ID        accounts.UserID
 	Name      string
 	Confirmed bool
 }
@@ -67,9 +67,9 @@ func NewAccount(inTx UnitOfWork, users UserLister, opts ...Option) *Account {
 
 // Register creates an unconfirmed user and records UserRegistered in the same
 // transaction.
-func (a *Account) Register(ctx context.Context, name string, email domain.Email) (domain.UserID, error) {
-	id := domain.UserID(rand.Text())
-	user, err := domain.NewUser(id, name, email, domain.Token(rand.Text()), a.now())
+func (a *Account) Register(ctx context.Context, name string, email accounts.Email) (accounts.UserID, error) {
+	id := accounts.UserID(rand.Text())
+	user, err := accounts.NewUser(id, name, email, accounts.Token(rand.Text()), a.now())
 	if err != nil {
 		return "", err
 	}
@@ -89,10 +89,10 @@ func (a *Account) Register(ctx context.Context, name string, email domain.Email)
 }
 
 // ConfirmEmail confirms the user that owns token.
-func (a *Account) ConfirmEmail(ctx context.Context, token domain.Token) error {
+func (a *Account) ConfirmEmail(ctx context.Context, token accounts.Token) error {
 	// A confirmed user is stored with an empty token, so never look one up.
 	if token == "" {
-		return domain.ErrTokenRequired
+		return accounts.ErrTokenRequired
 	}
 
 	return a.inTx(ctx, func(ctx context.Context, store AccountStore) error {

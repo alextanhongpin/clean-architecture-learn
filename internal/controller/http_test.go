@@ -11,20 +11,20 @@ import (
 	"testing"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/controller"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/usecase"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
 )
 
 type stub struct{ err error }
 
-func (s stub) Register(context.Context, string, domain.Email) (domain.UserID, error) {
+func (s stub) Register(context.Context, string, accounts.Email) (accounts.UserID, error) {
 	return "1", s.err
 }
-func (s stub) ConfirmEmail(context.Context, domain.Token) error { return s.err }
-func (s stub) ListUsers(context.Context) iter.Seq2[usecase.UserView, error] {
-	return func(yield func(usecase.UserView, error) bool) {
+func (s stub) ConfirmEmail(context.Context, accounts.Token) error { return s.err }
+func (s stub) ListUsers(context.Context) iter.Seq2[accountsuc.UserView, error] {
+	return func(yield func(accountsuc.UserView, error) bool) {
 		if s.err != nil {
-			yield(usecase.UserView{}, s.err)
+			yield(accountsuc.UserView{}, s.err)
 		}
 	}
 }
@@ -40,12 +40,12 @@ func TestRoutes(t *testing.T) {
 		"created":         {"POST", "/users", valid, nil, 201, `{"id":"1"}`},
 		"malformed":       {"POST", "/users", `{`, nil, 400, `{"error":"malformed JSON body"}`},
 		"missing fields":  {"POST", "/users", `{}`, nil, 400, `{"error":"invalid request","fields":{"email":"required","name":"required"}}`},
-		"invalid":         {"POST", "/users", valid, domain.ErrEmailFormat, 422, `{"error":"invalid: email is malformed"}`},
-		"conflict":        {"POST", "/users", valid, domain.ErrEmailTaken, 409, `{"error":"conflict: email is taken"}`},
+		"invalid":         {"POST", "/users", valid, accounts.ErrEmailFormat, 422, `{"error":"invalid: email is malformed"}`},
+		"conflict":        {"POST", "/users", valid, accounts.ErrEmailTaken, 409, `{"error":"conflict: email is taken"}`},
 		"unknown error":   {"POST", "/users", valid, errors.New("dsn=secret"), 500, `{"error":"internal error"}`},
 		"confirmed":       {"POST", "/confirmations", `{"token":"x"}`, nil, 200, `{"confirmed":true}`},
-		"token not found": {"POST", "/confirmations", `{"token":"x"}`, domain.ErrUserNotFound, 404, `{"error":"not found: user"}`},
-		"token expired":   {"POST", "/confirmations", `{"token":"x"}`, domain.ErrTokenExpired, 410, `{"error":"expired: confirmation token is older than 5m0s"}`},
+		"token not found": {"POST", "/confirmations", `{"token":"x"}`, accounts.ErrUserNotFound, 404, `{"error":"not found: user"}`},
+		"token expired":   {"POST", "/confirmations", `{"token":"x"}`, accounts.ErrTokenExpired, 410, `{"error":"expired: confirmation token is older than 5m0s"}`},
 		"empty list":      {"GET", "/users", "", nil, 200, `[]`},
 		"list fails":      {"GET", "/users", "", errors.New("down"), 500, `{"error":"internal error"}`},
 	}

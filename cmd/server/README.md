@@ -16,7 +16,7 @@ data is lost when the process stops.
 - The storage transaction is adapted to the use case port by the `inTx` closure, so the use cases do not import the adapter. `[main.go:run]`
 - Shutdown waits up to 10 seconds for open requests. It does not wait for the relay, so undelivered events are lost. `[main.go:run]`
 - Request headers must arrive within 5 seconds. `[main.go:run]`
-- `sendMail` must handle every `domain.Event`; an unknown event returns an error and stays at the head of the outbox, blocking later events. `[main.go:sendMail]`
+- `sendMail` must handle every `accounts.Event`; an unknown event returns an error and stays at the head of the outbox, blocking later events. `[main.go:sendMail]`
 - The use cases, the user list and the relay must share one `memory.DB`. Otherwise events are never delivered and lists stay empty. `[main.go:run]`
 - `listening` is logged only after the port is open, with the actual address. If the port cannot be opened, the server exits without logging it. `[main.go:run]`
 - A second Ctrl+C during shutdown does nothing. `[main.go:main]`

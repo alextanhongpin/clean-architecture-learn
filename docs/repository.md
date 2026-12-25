@@ -16,8 +16,8 @@ It maps types, runs queries, translates errors, and may hide caching. It does no
 Save the state of an aggregate, not its behaviour:
 
 ```go
-row := user.State()               // to storage
-user := domain.RestoreUser(row)   // from storage
+row := user.State()                 // to storage
+user := accounts.RestoreUser(row)   // from storage
 ```
 
 A full update is simple, and fast enough in Postgres for most rows. Use a partial update when:
@@ -35,7 +35,7 @@ Do not check first and then insert: another request can insert in between. Let t
 
 ```go
 if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_key" {
-	return domain.ErrEmailTaken
+	return accounts.ErrEmailTaken
 }
 ```
 

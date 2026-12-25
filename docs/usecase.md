@@ -1,11 +1,11 @@
 # Use cases
 
-A use case runs one user goal from start to end. It loads, asks the domain, and saves. Code: [`internal/usecase`](../internal/usecase).
+A use case runs one user goal from start to end. It loads, asks the domain, and saves. Code: [`internal/usecase/accounts`](../internal/usecase/accounts).
 
 ```go
-func (a *Account) ConfirmEmail(ctx context.Context, token domain.Token) error {
+func (a *Account) ConfirmEmail(ctx context.Context, token accounts.Token) error {
 	if token == "" { // confirmed users are stored with an empty token
-		return domain.ErrTokenRequired
+		return accounts.ErrTokenRequired
 	}
 
 	return a.inTx(ctx, func(ctx context.Context, store AccountStore) error {
@@ -40,8 +40,8 @@ Declare the interface next to the code that calls it, with only the methods that
 
 ```go
 type AccountStore interface {
-	// CreateUser returns domain.ErrEmailTaken when the email is in use.
-	CreateUser(context.Context, *domain.User) error
+	// CreateUser returns accounts.ErrEmailTaken when the email is in use.
+	CreateUser(context.Context, *accounts.User) error
 	...
 }
 ```

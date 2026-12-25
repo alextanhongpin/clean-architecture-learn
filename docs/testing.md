@@ -4,8 +4,8 @@ Run everything with `make test`.
 
 | Layer | How | Example |
 | --- | --- | --- |
-| Domain | Table tests, no fakes. Test the most here | `internal/domain/user_test.go` |
-| Use case | Real domain, in-memory adapter, controlled clock | `internal/usecase/account_test.go` |
+| Domain | Table tests, no fakes. Test the most here | `internal/domain/accounts/user_test.go` |
+| Use case | Real domain, in-memory adapter, controlled clock | `internal/usecase/accounts/account_test.go` |
 | Adapter | Against the real database, for queries, constraints and rollback | `internal/adapter/memory/memory_test.go` |
 | Controller | `httptest` with a stub use case, for parsing and error mapping | `internal/controller/http_test.go` |
 | Architecture | Check imports between packages | `internal/dependency_test.go` |
@@ -23,7 +23,7 @@ Run everything with `make test`.
 The tests here build their few rows inline. When many tests need the same rows, write a helper that inserts a valid default and accepts changes, for example:
 
 ```go
-func createUser(t *testing.T, db *DB, edit ...func(*domain.UserState)) *domain.User
+func createUser(t *testing.T, db *DB, edit ...func(*accounts.UserState)) *accounts.User
 ```
 
 For nested data, let each helper create its own parent unless one is given. In a shop, `createItem` calls `createProduct`, which calls `createUser`.

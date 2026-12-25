@@ -11,16 +11,17 @@ import (
 	"net/http"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/usecase"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
 )
 
 const maxBodyBytes = 1 << 20
 
 // Accounts is what the handlers need from the use case layer.
 type Accounts interface {
-	Register(ctx context.Context, name string, email domain.Email) (domain.UserID, error)
-	ConfirmEmail(context.Context, domain.Token) error
-	ListUsers(context.Context) iter.Seq2[usecase.UserView, error]
+	Register(ctx context.Context, name string, email accounts.Email) (accounts.UserID, error)
+	ConfirmEmail(context.Context, accounts.Token) error
+	ListUsers(context.Context) iter.Seq2[accountsuc.UserView, error]
 }
 
 // New returns the API's routes:
@@ -63,7 +64,7 @@ type registerResponse struct {
 }
 
 func (h *handler) register(ctx context.Context, r registerRequest) (registerResponse, error) {
-	id, err := h.accounts.Register(ctx, r.Name, domain.Email(r.Email))
+	id, err := h.accounts.Register(ctx, r.Name, accounts.Email(r.Email))
 	return registerResponse{ID: string(id)}, err
 }
 
@@ -83,7 +84,7 @@ type confirmResponse struct {
 }
 
 func (h *handler) confirmEmail(ctx context.Context, r confirmRequest) (confirmResponse, error) {
-	if err := h.accounts.ConfirmEmail(ctx, domain.Token(r.Token)); err != nil {
+	if err := h.accounts.ConfirmEmail(ctx, accounts.Token(r.Token)); err != nil {
 		return confirmResponse{}, err
 	}
 	return confirmResponse{Confirmed: true}, nil

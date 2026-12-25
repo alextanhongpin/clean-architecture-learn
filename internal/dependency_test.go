@@ -17,11 +17,12 @@ const root = "github.com/alextanhongpin/clean-architecture-learn/internal/"
 // A new package must be added here, which makes its place in the architecture
 // explicit.
 var allowed = map[string][]string{
-	"domain":         {},
-	"usecase":        {"domain"},
-	"controller":     {"domain", "usecase"},
-	"adapter/memory": {"domain", "usecase"},
-	"sync/once":      {},
+	"domain":           {},
+	"domain/accounts":  {"domain"},
+	"usecase/accounts": {"domain", "domain/accounts"},
+	"controller":       {"domain", "domain/accounts", "usecase/accounts"},
+	"adapter/memory":   {"domain", "domain/accounts", "usecase/accounts"},
+	"sync/once":        {},
 }
 
 // forbidden returns the imports that layer may not have.
@@ -44,10 +45,12 @@ func TestForbidden(t *testing.T) {
 		layer, imp string
 		want       bool
 	}{
-		"standard library": {"domain", "net/mail", false},
-		"inner layer":      {"usecase", root + "domain", false},
-		"outer layer":      {"domain", root + "usecase", true},
-		"third party":      {"domain", "github.com/lib/pq", true},
+		"standard library": {"domain/accounts", "net/mail", false},
+		"shared package":   {"domain/accounts", root + "domain", false},
+		"feature package":  {"domain", root + "domain/accounts", true},
+		"inner layer":      {"usecase/accounts", root + "domain/accounts", false},
+		"outer layer":      {"domain/accounts", root + "usecase/accounts", true},
+		"third party":      {"domain/accounts", "github.com/lib/pq", true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

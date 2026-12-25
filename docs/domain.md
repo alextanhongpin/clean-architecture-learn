@@ -1,6 +1,6 @@
 # Domain
 
-The domain holds rules that would survive a rewrite in another language with another database. It does no I/O and reads no clock. Code: [`internal/domain`](../internal/domain).
+The domain holds rules that would survive a rewrite in another language with another database. It does no I/O and reads no clock. Code: [`internal/domain/accounts`](../internal/domain/accounts), and [`internal/domain`](../internal/domain) for the error kinds that all features share.
 
 ## Where to put a rule
 
@@ -83,11 +83,11 @@ func (e Email) Validate() error { ... }
 
 Go cannot make an invalid value impossible: `var e Email` and `Email("junk")` always compile, and wrapping the string in a struct does not stop the zero value. So:
 
-- Use a defined type with value receivers. It works with `==`, map keys, JSON and SQL without extra code. A secret is the exception: `domain.Token` refuses to be marshalled, so an adapter copies it with `string(t)`.
+- Use a defined type with value receivers. It works with `==`, map keys, JSON and SQL without extra code. A secret is the exception: `accounts.Token` refuses to be marshalled, so an adapter copies it with `string(t)`.
 - Add a `Validate` method when the value has a format to check, as `Email` does. The entity that owns the value calls it, so rules are checked in one place.
 - `UserID` and `Token` have no `Validate`, because the use case generates them. `NewUser` only checks that the token is not empty.
 - Use a struct with unexported fields when a value has several parts, such as `Money`, or must not be built elsewhere.
-- Redact secrets in the type itself, as `domain.Token` does. A struct that keeps one in an unexported field needs its own `Format`, as `domain.User` has, because `fmt` cannot call methods on unexported fields.
+- Redact secrets in the type itself, as `accounts.Token` does. A struct that keeps one in an unexported field needs its own `Format`, as `accounts.User` has, because `fmt` cannot call methods on unexported fields.
 
 Group fields that change together into one value object. This is also a good first step for a table that has grown too wide.
 
@@ -114,7 +114,7 @@ Return a `bool` for a question the caller interprets, such as `Confirmed()`. Ret
 
 ## Polymorphism
 
-For a closed set of variants, use an interface with an unexported method and a type switch, as `domain.Event` does. Go does not check that the switch is complete, so make `default` return an error. In JSON, add a discriminator field such as `"type"`.
+For a closed set of variants, use an interface with an unexported method and a type switch, as `accounts.Event` does. Go does not check that the switch is complete, so make `default` return an error. In JSON, add a discriminator field such as `"type"`.
 
 ## Which domains deserve this
 

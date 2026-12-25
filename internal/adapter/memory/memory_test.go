@@ -7,14 +7,14 @@ import (
 	"testing"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
 )
 
 func TestInTxRollsBack(t *testing.T) {
 	db := new(memory.DB)
 	boom := errors.New("boom")
 	err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
-		user := domain.RestoreUser(domain.UserState{ID: "1", Email: "ann@example.com"})
+		user := accounts.RestoreUser(accounts.UserState{ID: "1", Email: "ann@example.com"})
 		if err := tx.CreateUser(ctx, user); err != nil {
 			t.Fatal(err)
 		}
@@ -31,17 +31,17 @@ func TestInTxRollsBack(t *testing.T) {
 func TestRelayRetriesFailedEvent(t *testing.T) {
 	db := new(memory.DB)
 	err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
-		return tx.AppendEvents(ctx, domain.EmailConfirmed{UserID: "1"}, domain.EmailConfirmed{UserID: "2"})
+		return tx.AppendEvents(ctx, accounts.EmailConfirmed{UserID: "1"}, accounts.EmailConfirmed{UserID: "2"})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	boom := errors.New("boom")
-	var got []domain.UserID
+	var got []accounts.UserID
 	fail := true
-	handle := func(_ context.Context, e domain.Event) error {
-		id := e.(domain.EmailConfirmed).UserID
+	handle := func(_ context.Context, e accounts.Event) error {
+		id := e.(accounts.EmailConfirmed).UserID
 		if id == "2" && fail {
 			fail = false
 			return boom
@@ -62,9 +62,9 @@ func TestRelayRetriesFailedEvent(t *testing.T) {
 
 func TestCreateUserKeepsExistingID(t *testing.T) {
 	db := new(memory.DB)
-	create := func(name string, email domain.Email) error {
+	create := func(name string, email accounts.Email) error {
 		return db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
-			return tx.CreateUser(ctx, domain.RestoreUser(domain.UserState{ID: "1", Name: name, Email: email}))
+			return tx.CreateUser(ctx, accounts.RestoreUser(accounts.UserState{ID: "1", Name: name, Email: email}))
 		})
 	}
 	if err := create("Ann", "ann@example.com"); err != nil {
@@ -83,20 +83,20 @@ func TestCreateUserKeepsExistingID(t *testing.T) {
 func TestCreateUserRejectsDuplicateEmail(t *testing.T) {
 	db := new(memory.DB)
 	err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
-		ann := domain.RestoreUser(domain.UserState{ID: "1", Name: "Ann", Email: "ann@example.com"})
+		ann := accounts.RestoreUser(accounts.UserState{ID: "1", Name: "Ann", Email: "ann@example.com"})
 		if err := tx.CreateUser(ctx, ann); err != nil {
 			return err
 		}
-		bob := domain.RestoreUser(domain.UserState{ID: "2", Name: "Bob", Email: "ann@example.com"})
-		if err := tx.CreateUser(ctx, bob); !errors.Is(err, domain.ErrEmailTaken) {
-			t.Errorf("CreateUser() = %v, want %v", err, domain.ErrEmailTaken)
+		bob := accounts.RestoreUser(accounts.UserState{ID: "2", Name: "Bob", Email: "ann@example.com"})
+		if err := tx.CreateUser(ctx, bob); !errors.Is(err, accounts.ErrEmailTaken) {
+			t.Errorf("CreateUser() = %v, want %v", err, accounts.ErrEmailTaken)
 		}
 		return nil // Commit, so that a rollback cannot hide a bad write.
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := listIDs(t, db), []domain.UserID{"1"}; !slices.Equal(got, want) {
+	if got, want := listIDs(t, db), []accounts.UserID{"1"}; !slices.Equal(got, want) {
 		t.Errorf("stored users %v, want %v", got, want)
 	}
 }
@@ -104,17 +104,17 @@ func TestCreateUserRejectsDuplicateEmail(t *testing.T) {
 func TestUpdateUserRejectsUnknownUser(t *testing.T) {
 	db := new(memory.DB)
 	err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
-		return tx.UpdateUser(ctx, domain.RestoreUser(domain.UserState{ID: "1"}))
+		return tx.UpdateUser(ctx, accounts.RestoreUser(accounts.UserState{ID: "1"}))
 	})
-	if !errors.Is(err, domain.ErrUserNotFound) {
-		t.Errorf("UpdateUser() = %v, want %v", err, domain.ErrUserNotFound)
+	if !errors.Is(err, accounts.ErrUserNotFound) {
+		t.Errorf("UpdateUser() = %v, want %v", err, accounts.ErrUserNotFound)
 	}
 }
 
 func TestListUsersOrdersByNameThenID(t *testing.T) {
 	db := new(memory.DB)
 	err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
-		for _, row := range []domain.UserState{
+		for _, row := range []accounts.UserState{
 			{ID: "3", Name: "Bob"},
 			{ID: "5", Name: "Bob"},
 			{ID: "1", Name: "Bob"},
@@ -122,8 +122,8 @@ func TestListUsersOrdersByNameThenID(t *testing.T) {
 			{ID: "4", Name: "Bob"},
 			{ID: "2", Name: "Bob"},
 		} {
-			row.Email = domain.Email(row.ID + "@example.com")
-			if err := tx.CreateUser(ctx, domain.RestoreUser(row)); err != nil {
+			row.Email = accounts.Email(row.ID + "@example.com")
+			if err := tx.CreateUser(ctx, accounts.RestoreUser(row)); err != nil {
 				return err
 			}
 		}
@@ -132,14 +132,14 @@ func TestListUsersOrdersByNameThenID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := listIDs(t, db), []domain.UserID{"6", "1", "2", "3", "4", "5"}; !slices.Equal(got, want) {
+	if got, want := listIDs(t, db), []accounts.UserID{"6", "1", "2", "3", "4", "5"}; !slices.Equal(got, want) {
 		t.Errorf("listed %v, want %v", got, want)
 	}
 }
 
-func listIDs(t *testing.T, db *memory.DB) []domain.UserID {
+func listIDs(t *testing.T, db *memory.DB) []accounts.UserID {
 	t.Helper()
-	var ids []domain.UserID
+	var ids []accounts.UserID
 	for user, err := range db.ListUsers(t.Context()) {
 		if err != nil {
 			t.Fatal(err)

@@ -1,4 +1,4 @@
-package domain_test
+package accounts_test
 
 import (
 	"bytes"
@@ -11,13 +11,14 @@ import (
 	"time"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
 )
 
 var sentAt = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 func TestNewUserReportsEveryBrokenRule(t *testing.T) {
-	_, err := domain.NewUser("1", "", "nope", "", sentAt)
-	for _, want := range []error{domain.ErrNameRequired, domain.ErrEmailFormat, domain.ErrTokenRequired, domain.ErrInvalid} {
+	_, err := accounts.NewUser("1", "", "nope", "", sentAt)
+	for _, want := range []error{accounts.ErrNameRequired, accounts.ErrEmailFormat, accounts.ErrTokenRequired, domain.ErrInvalid} {
 		if !errors.Is(err, want) {
 			t.Errorf("error %q does not match %q", err, want)
 		}
@@ -25,11 +26,11 @@ func TestNewUserReportsEveryBrokenRule(t *testing.T) {
 }
 
 func TestEmailValidate(t *testing.T) {
-	tests := map[domain.Email]error{
+	tests := map[accounts.Email]error{
 		"ann@example.com":       nil,
-		"":                      domain.ErrEmailFormat,
-		"ann":                   domain.ErrEmailFormat,
-		"Ann <ann@example.com>": domain.ErrEmailFormat,
+		"":                      accounts.ErrEmailFormat,
+		"ann":                   accounts.ErrEmailFormat,
+		"Ann <ann@example.com>": accounts.ErrEmailFormat,
 	}
 	for email, want := range tests {
 		if got := email.Validate(); !errors.Is(got, want) {
@@ -43,12 +44,12 @@ func TestConfirmEmail(t *testing.T) {
 		after time.Duration
 		want  error
 	}{
-		"at the limit":   {domain.ConfirmWithin, nil},
-		"past the limit": {domain.ConfirmWithin + 1, domain.ErrTokenExpired},
+		"at the limit":   {accounts.ConfirmWithin, nil},
+		"past the limit": {accounts.ConfirmWithin + 1, accounts.ErrTokenExpired},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			user, err := domain.NewUser("1", "Ann", "ann@example.com", "secret", sentAt)
+			user, err := accounts.NewUser("1", "Ann", "ann@example.com", "secret", sentAt)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,11 +70,11 @@ func TestConfirmEmail(t *testing.T) {
 }
 
 func TestTokenIsRedacted(t *testing.T) {
-	user, err := domain.NewUser("1", "Ann", "ann@example.com", "secret", sentAt)
+	user, err := accounts.NewUser("1", "Ann", "ann@example.com", "secret", sentAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	values := []any{domain.Token("secret"), domain.UserRegistered{Token: "secret"}, user, *user, user.State()}
+	values := []any{accounts.Token("secret"), accounts.UserRegistered{Token: "secret"}, user, *user, user.State()}
 
 	// The raw token must not appear, nor its hex form from %x.
 	leaks := func(s string) bool {
@@ -96,7 +97,7 @@ func TestTokenIsRedacted(t *testing.T) {
 }
 
 func TestTokenRefusesToMarshal(t *testing.T) {
-	for _, value := range []any{domain.Token("secret"), domain.UserRegistered{Token: "secret"}, domain.UserState{Token: "secret"}} {
+	for _, value := range []any{accounts.Token("secret"), accounts.UserRegistered{Token: "secret"}, accounts.UserState{Token: "secret"}} {
 		if got, err := json.Marshal(value); err == nil {
 			t.Errorf("json.Marshal(%T) = %s, want an error", value, got)
 		}

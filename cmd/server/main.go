@@ -17,8 +17,8 @@ import (
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/controller"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/usecase"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
 )
 
 func main() {
@@ -40,11 +40,11 @@ func run(ctx context.Context, logger *slog.Logger, mail io.Writer, addr string) 
 
 	db := new(memory.DB)
 	// Func types are invariant in Go, so this closure turns the adapter's
-	// *memory.Tx into the usecase.AccountStore port. The compiler checks it.
-	inTx := func(ctx context.Context, fn func(context.Context, usecase.AccountStore) error) error {
+	// *memory.Tx into the accountsuc.AccountStore port. The compiler checks it.
+	inTx := func(ctx context.Context, fn func(context.Context, accountsuc.AccountStore) error) error {
 		return db.InTx(ctx, func(ctx context.Context, tx *memory.Tx) error { return fn(ctx, tx) })
 	}
-	accounts := usecase.NewAccount(inTx, db)
+	accounts := accountsuc.NewAccount(inTx, db)
 
 	srv := &http.Server{
 		Handler:           controller.New(accounts, logger),
@@ -76,7 +76,7 @@ func run(ctx context.Context, logger *slog.Logger, mail io.Writer, addr string) 
 
 // relay delivers outbox events once a second until ctx ends.
 func relay(ctx context.Context, logger *slog.Logger, mail io.Writer, db *memory.DB) {
-	send := func(ctx context.Context, event domain.Event) error { return sendMail(ctx, mail, event) }
+	send := func(ctx context.Context, event accounts.Event) error { return sendMail(ctx, mail, event) }
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -92,12 +92,12 @@ func relay(ctx context.Context, logger *slog.Logger, mail io.Writer, db *memory.
 }
 
 // sendMail stands in for a mail adapter by printing to w.
-func sendMail(_ context.Context, w io.Writer, event domain.Event) error {
+func sendMail(_ context.Context, w io.Writer, event accounts.Event) error {
 	switch e := event.(type) {
-	case domain.UserRegistered:
+	case accounts.UserRegistered:
 		_, err := fmt.Fprintf(w, "to %s: your confirmation token is %s\n", e.Email, string(e.Token))
 		return err
-	case domain.EmailConfirmed:
+	case accounts.EmailConfirmed:
 		return nil // Nobody needs to be told.
 	default:
 		return fmt.Errorf("unhandled event %T", event)

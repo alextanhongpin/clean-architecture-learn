@@ -1,17 +1,20 @@
 # Errors and validation
 
-Code: [`internal/domain/errors.go`](../internal/domain/errors.go) and `fail` in [`internal/controller/http.go`](../internal/controller/http.go).
+Code: the kinds in [`internal/domain/errors.go`](../internal/domain/errors.go), the specific errors in [`internal/domain/accounts/errors.go`](../internal/domain/accounts/errors.go), and `fail` in [`internal/controller/http.go`](../internal/controller/http.go).
 
 ## Kinds and specific errors
 
-The domain defines a few *kinds*, and each specific error wraps one:
+The `domain` package defines a few *kinds*, which all features share. Each feature defines its specific errors, and each of those wraps one kind:
 
 ```go
+// package domain
 var ErrConflict = errors.New("conflict")
-var ErrEmailTaken = fmt.Errorf("%w: email is taken", ErrConflict)
+
+// package accounts
+var ErrEmailTaken = fmt.Errorf("%w: email is taken", domain.ErrConflict)
 ```
 
-- Code that reacts to one case matches the specific error: `errors.Is(err, domain.ErrEmailTaken)`. Here only the tests do, because the use cases return every error as it is.
+- Code that reacts to one case matches the specific error: `errors.Is(err, accounts.ErrEmailTaken)`. Here only the tests do, because the use cases return every error as it is.
 - The controller matches the kind: `errors.Is(err, domain.ErrConflict)` becomes 409. A new specific error needs no change there.
 
 `errors.Is` takes the error first and the target second. Swapping them compiles, and then fails to match wrapped errors.
@@ -20,7 +23,7 @@ var ErrEmailTaken = fmt.Errorf("%w: email is taken", ErrConflict)
 
 | Layer | Turns | Into |
 | --- | --- | --- |
-| Adapter | `sql.ErrNoRows`, a constraint violation | `domain.ErrUserNotFound`, `domain.ErrEmailTaken` |
+| Adapter | `sql.ErrNoRows`, a constraint violation | `accounts.ErrUserNotFound`, `accounts.ErrEmailTaken` |
 | Use case | Nothing. It returns domain errors as they are | |
 | Controller | A domain error kind | A status code and message |
 | Controller | Anything else | 500 with a generic message, and a log entry |

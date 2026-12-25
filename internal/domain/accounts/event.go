@@ -1,4 +1,4 @@
-package domain
+package accounts
 
 // Event is a closed set: the unexported method means only this package can
 // add variants, so a type switch over Event can be checked by reading this file.

@@ -1,6 +1,6 @@
-// Package domain holds business rules. It performs no I/O, reads no clock and
-// imports no other package of this module.
-package domain
+// Package accounts holds the business rules for users and email confirmation. It
+// performs no I/O, reads no clock and imports only the shared domain package.
+package accounts
 
 import (
 	"errors"
