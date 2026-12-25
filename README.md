@@ -32,6 +32,23 @@ Follow one request from the inside out:
 4. [`internal/controller/http.go`](internal/controller/http.go): HTTP in and out
 5. [`cmd/server/main.go`](cmd/server/main.go): connects everything
 
+## Subdirectories & System Boundaries
+
+Each code directory has a README that lists its interface, invariants and side effects.
+
+- cmd: [./cmd/README.md](./cmd/README.md) - Programs. `cmd/server` connects every layer.
+- internal: [./internal/README.md](./internal/README.md) - The layers: domain, use cases, adapters and controllers.
+
+### Global invariants
+
+- Imports point inwards, towards the domain. `[internal/dependency_test.go:TestDependencyRule]`
+- A user change and its events are saved in one transaction. `[internal/usecase/account.go:UnitOfWork]`
+- Events are delivered at least once while the process runs, so handlers must be idempotent. `[internal/adapter/memory/memory.go:DB.Relay]`
+
+### Global side effects
+
+- Listens on `ADDR`, writes logs to stderr and prints confirmation tokens to stdout. `[cmd/server/main.go:run]` `[cmd/server/main.go:sendMail]`
+
 ## Read the notes
 
 | Topic | Contents |

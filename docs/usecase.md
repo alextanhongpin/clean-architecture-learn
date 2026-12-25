@@ -4,6 +4,10 @@ A use case runs one user goal from start to end. It loads, asks the domain, and 
 
 ```go
 func (a *Account) ConfirmEmail(ctx context.Context, token domain.Token) error {
+	if token == "" { // confirmed users are stored with an empty token
+		return domain.ErrTokenRequired
+	}
+
 	return a.inTx(ctx, func(ctx context.Context, store AccountStore) error {
 		user, err := store.UserByToken(ctx, token)      // load
 		if err != nil {

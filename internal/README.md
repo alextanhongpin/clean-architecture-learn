@@ -1,0 +1,17 @@
+# internal
+
+## Overview
+The application's layers. Go prevents other modules from importing them. This
+directory holds one file of its own, a test that enforces which layer may import
+which. See [Architecture](../docs/architecture.md) for the reasoning.
+
+## Subdirectories & Boundaries
+- domain: [./domain/README.md](./domain/README.md) - Business rules. Imports no other package of this module.
+- usecase: [./usecase/README.md](./usecase/README.md) - Runs one user goal in a transaction and declares the storage interfaces. Imports domain.
+- adapter: [./adapter/README.md](./adapter/README.md) - Implements those interfaces. Imports domain and usecase.
+- controller: [./controller/README.md](./controller/README.md) - HTTP in and out. Imports domain and usecase.
+- sync: [./sync/README.md](./sync/README.md) - Concurrency helpers with no business meaning.
+
+## Verification
+- Run: `go test ./internal/...`
+- Import rule only: `go test ./internal`. A new package must be added to `allowed`. `[dependency_test.go:allowed]`

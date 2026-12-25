@@ -1,0 +1,39 @@
+# Memory
+
+## Overview
+
+An in-process storage adapter, in the place a Postgres adapter would take. It stores user state, implements the storage interfaces declared in `internal/usecase`, and returns domain errors. Data is lost when the process stops.
+
+## Interface
+
+- `DB`: the database. The zero value is ready to use. `[memory.go:DB]`
+  - `InTx(ctx, fn) error`: runs `fn` in a transaction. `[memory.go:DB.InTx]`
+  - `ListUsers(ctx) iter.Seq2[usecase.UserView, error]`: yields all users; implements `usecase.UserLister`. `[memory.go:DB.ListUsers]`
+  - `Relay(ctx, handle) error`: passes outbox events to `handle` until the outbox is empty or an error occurs. `[memory.go:DB.Relay]`
+- `Tx`: the data inside a transaction; implements `usecase.AccountStore`. Get one from `InTx`. `[memory.go:Tx]`
+  - `CreateUser(ctx, user) error`: returns `domain.ErrEmailTaken` if the email is in use. `[memory.go:Tx.CreateUser]`
+  - `UserByToken(ctx, token) (*domain.User, error)`: returns `domain.ErrUserNotFound` if no user has the token. `[memory.go:Tx.UserByToken]`
+  - `UpdateUser(ctx, user) error`: returns `domain.ErrUserNotFound` if the user is not stored. `[memory.go:Tx.UpdateUser]`
+  - `AppendEvents(ctx, events...) error`: adds events to the outbox on commit. `[memory.go:Tx.AppendEvents]`
+
+## Invariants
+
+- User changes and events are committed together, and only if `fn` returns nil. `[memory.go:DB.InTx]`
+- Transactions run one at a time. `fn` must not call methods on the same `DB`, or it deadlocks. `[memory.go:DB.InTx]`
+- `DB` methods are safe for concurrent use. `Tx` has no locking of its own. `[memory.go:DB]` `[memory.go:Tx]`
+- `CreateUser` enforces unique emails; `UpdateUser` does not check them. `[memory.go:Tx.CreateUser]` `[memory.go:Tx.UpdateUser]`
+- `ListUsers` takes its snapshot when iteration starts, and orders it by name, then ID. If the context is cancelled, it yields the error and stops. `[memory.go:DB.ListUsers]`
+- `Relay` delivers events in order and removes each one only after `handle` succeeds. Delivery is at least once, so `handle` must be idempotent. `[memory.go:DB.Relay]`
+- `handle` must not call `Relay` on the same `DB`, or it deadlocks. `[memory.go:DB.relayMu]`
+
+## Side Effects
+
+- Changes the users and outbox held in process memory. There is no disk or network access in this package. `[memory.go:DB.InTx]` `[memory.go:DB.Relay]`
+- `InTx` holds the database lock while `fn` runs, which blocks the other `DB` methods. `[memory.go:DB.mu]`
+- `Relay` calls `handle` without the database lock, but holds a separate lock that blocks other `Relay` calls. `[memory.go:DB.relayMu]`
+
+## Verification
+
+From the repository root:
+
+- Run: `go test ./internal/adapter/memory/...`

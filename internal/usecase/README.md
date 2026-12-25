@@ -1,0 +1,51 @@
+# usecase
+
+## Overview
+
+Runs one user goal from start to end: load, ask the domain, save. This package owns the order of steps and the transaction boundary. Business rules live in [`domain`](../domain/README.md). The package declares the interfaces it needs, and adapters satisfy them. See [Use cases](../../docs/usecase.md) for the reasoning.
+
+## Interface
+
+Use cases:
+
+- `NewAccount(inTx UnitOfWork, users UserLister, opts ...Option) *Account` builds the use cases. The clock defaults to `time.Now`. `[account.go:NewAccount]`
+- `(*Account).Register(ctx, name string, email domain.Email) (domain.UserID, error)` creates an unconfirmed user. `[account.go:Account.Register]`
+- `(*Account).ConfirmEmail(ctx, token domain.Token) error` confirms the user that owns the token. `[account.go:Account.ConfirmEmail]`
+- `(*Account).ListUsers(ctx) iter.Seq2[UserView, error]` passes the read model through unchanged. `[account.go:Account.ListUsers]`
+- `Option` configures an `Account`; `WithClock(now func() time.Time) Option` replaces the clock. `[account.go:Option]` `[account.go:WithClock]`
+
+Needed from adapters:
+
+- `AccountStore` is the storage used inside a transaction: `CreateUser`, `UserByToken`, `UpdateUser`, `AppendEvents`. `[account.go:AccountStore]`
+- `UnitOfWork` is a function type that runs a callback in one transaction. `[account.go:UnitOfWork]`
+- `UserLister` reads users without loading aggregates. `[account.go:UserLister]`
+
+Read model:
+
+- `UserView` has only `ID`, `Name` and `Confirmed`. `[account.go:UserView]`
+
+## Invariants
+
+Kept by this package:
+
+- User changes and their events are written in the same `UnitOfWork` call. `[account.go:Account.Register]` `[account.go:Account.ConfirmEmail]`
+- An empty token returns `domain.ErrTokenRequired` before any lookup, because confirmed users are stored with an empty token. `[account.go:Account.ConfirmEmail]`
+- `Register` validates through `domain.NewUser` before it opens a transaction, and returns an empty ID on any error. `[account.go:Account.Register]`
+- Domain and store errors are returned unwrapped. `[account.go:Account.Register]` `[account.go:Account.ConfirmEmail]`
+
+Required of adapters (documented contracts, not checked by the compiler):
+
+- `UnitOfWork` commits when the callback returns nil and rolls back otherwise. The callback uses only the store it is given. `[account.go:UnitOfWork]`
+- `CreateUser` returns `domain.ErrEmailTaken` when the email is in use. `UserByToken` and `UpdateUser` return `domain.ErrUserNotFound` when there is no match. `[account.go:AccountStore]`
+- `ListUsers` iteration stops after the first non-nil error. `[account.go:UserLister]`
+
+## Side Effects
+
+- `Register` creates a user and appends its events to the outbox, through the injected store. `[account.go:Account.Register]`
+- `ConfirmEmail` reads and updates a user and appends its events to the outbox, through the injected store. `[account.go:Account.ConfirmEmail]`
+- `ListUsers` reads through the injected `UserLister`. `[account.go:Account.ListUsers]`
+- `Register` generates the user ID and token with `crypto/rand`. Both writing use cases read the injected clock. `[account.go:Account.Register]` `[account.go:Account.ConfirmEmail]`
+
+## Verification
+
+- Run from the repository root: `go test ./internal/usecase/...`
