@@ -1,0 +1,20 @@
+package domain
+
+// Event is a closed set: the unexported method means only this package can
+// add variants, so a type switch over Event can be checked by reading this file.
+type Event interface{ event() }
+
+// UserRegistered is recorded when a user signs up with an unconfirmed email.
+type UserRegistered struct {
+	UserID UserID
+	Email  Email
+	Token  Token
+}
+
+// EmailConfirmed is recorded when a user proves ownership of their email.
+type EmailConfirmed struct {
+	UserID UserID
+}
+
+func (UserRegistered) event() {}
+func (EmailConfirmed) event() {}

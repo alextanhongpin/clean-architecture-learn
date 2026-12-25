@@ -1,0 +1,101 @@
+package usecase_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/usecase"
+)
+
+type fixture struct {
+	*usecase.Account
+	db  *memory.DB
+	now time.Time
+}
+
+func newFixture() *fixture {
+	f := &fixture{db: new(memory.DB), now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	inTx := func(ctx context.Context, fn func(context.Context, usecase.AccountStore) error) error {
+		return f.db.InTx(ctx, func(ctx context.Context, tx *memory.Tx) error { return fn(ctx, tx) })
+	}
+	f.Account = usecase.NewAccount(inTx, f.db, usecase.WithClock(func() time.Time { return f.now }))
+	return f
+}
+
+func (f *fixture) events(t *testing.T) []domain.Event {
+	t.Helper()
+	var events []domain.Event
+	err := f.db.Relay(t.Context(), func(_ context.Context, e domain.Event) error {
+		events = append(events, e)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
+func (f *fixture) register(t *testing.T) domain.Token {
+	t.Helper()
+	if _, err := f.Register(t.Context(), "Ann", "ann@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	events := f.events(t)
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want 1", len(events))
+	}
+	return events[0].(domain.UserRegistered).Token
+}
+
+func TestRegisterThenConfirm(t *testing.T) {
+	f := newFixture()
+	token := f.register(t)
+
+	if err := f.ConfirmEmail(t.Context(), token); err != nil {
+		t.Fatal(err)
+	}
+	for user, err := range f.ListUsers(t.Context()) {
+		if err != nil || !user.Confirmed {
+			t.Errorf("got %+v, %v; want a confirmed user", user, err)
+		}
+	}
+	if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, domain.ErrUserNotFound) {
+		t.Errorf("reusing a token = %v, want %v", err, domain.ErrUserNotFound)
+	}
+}
+
+func TestRegisterDuplicateEmailLeavesNoEvent(t *testing.T) {
+	f := newFixture()
+	f.register(t)
+
+	if _, err := f.Register(t.Context(), "Bob", "ann@example.com"); !errors.Is(err, domain.ErrEmailTaken) {
+		t.Fatalf("Register() = %v, want %v", err, domain.ErrEmailTaken)
+	}
+	if events := f.events(t); len(events) != 0 {
+		t.Errorf("rolled back transaction published %d events", len(events))
+	}
+}
+
+func TestConfirmEmailExpired(t *testing.T) {
+	f := newFixture()
+	token := f.register(t)
+	f.now = f.now.Add(domain.ConfirmWithin + time.Second)
+
+	if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, domain.ErrTokenExpired) {
+		t.Errorf("ConfirmEmail() = %v, want %v", err, domain.ErrTokenExpired)
+	}
+}
+
+func TestConfirmEmailRejectsEmptyToken(t *testing.T) {
+	f := newFixture()
+	if err := f.ConfirmEmail(t.Context(), f.register(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ConfirmEmail(t.Context(), ""); !errors.Is(err, domain.ErrTokenRequired) {
+		t.Errorf("ConfirmEmail() = %v, want %v", err, domain.ErrTokenRequired)
+	}
+}

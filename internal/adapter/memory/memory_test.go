@@ -1,0 +1,60 @@
+package memory_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+)
+
+func TestInTxRollsBack(t *testing.T) {
+	db := new(memory.DB)
+	boom := errors.New("boom")
+	err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
+		user := domain.RestoreUser(domain.UserState{ID: "1", Email: "ann@example.com"})
+		if err := tx.CreateUser(ctx, user); err != nil {
+			t.Fatal(err)
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("InTx() = %v, want %v", err, boom)
+	}
+	for user := range db.ListUsers(t.Context()) {
+		t.Errorf("rolled back user is visible: %+v", user)
+	}
+}
+
+func TestRelayRetriesFailedEvent(t *testing.T) {
+	db := new(memory.DB)
+	err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
+		return tx.AppendEvents(ctx, domain.EmailConfirmed{UserID: "1"}, domain.EmailConfirmed{UserID: "2"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	boom := errors.New("boom")
+	var got []domain.UserID
+	fail := true
+	handle := func(_ context.Context, e domain.Event) error {
+		id := e.(domain.EmailConfirmed).UserID
+		if id == "2" && fail {
+			fail = false
+			return boom
+		}
+		got = append(got, id)
+		return nil
+	}
+	if err := db.Relay(t.Context(), handle); !errors.Is(err, boom) {
+		t.Fatalf("Relay() = %v, want %v", err, boom)
+	}
+	if err := db.Relay(t.Context(), handle); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "1" || got[1] != "2" {
+		t.Errorf("delivered %v, want [1 2]", got)
+	}
+}

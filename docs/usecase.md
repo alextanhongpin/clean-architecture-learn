@@ -1,0 +1,98 @@
+# Use cases
+
+A use case runs one user goal from start to end. It loads, asks the domain, and saves. Code: [`internal/usecase`](../internal/usecase).
+
+```go
+func (a *Account) ConfirmEmail(ctx context.Context, token domain.Token) error {
+	return a.inTx(ctx, func(ctx context.Context, store AccountStore) error {
+		user, err := store.UserByToken(ctx, token)      // load
+		if err != nil {
+			return err
+		}
+		if err := user.ConfirmEmail(a.now()); err != nil { // decide
+			return err
+		}
+		if err := store.UpdateUser(ctx, user); err != nil { // save
+			return err
+		}
+		return store.AppendEvents(ctx, user.TakeEvents()...)
+	})
+}
+```
+
+## Responsibilities
+
+It owns the order of steps, the transaction, and calls to storage and other systems.
+
+It does not hold business rules, parse requests, choose status codes or run SQL. Signs that a rule has leaked in: branches on entity state, or one use case calling another. Move the rule to the domain, or use an event.
+
+## Grouping
+
+Group related operations in one struct: `Account` has `Register`, `ConfirmEmail` and `ListUsers`. One struct per operation is noise, and a `UserUsecase` that does everything is the opposite problem. Split a struct when its methods stop sharing dependencies.
+
+## Interfaces belong here
+
+Declare the interface next to the code that calls it, with only the methods that code uses. Document the domain errors each method returns, because that is part of the contract.
+
+```go
+type AccountStore interface {
+	// CreateUser returns domain.ErrEmailTaken when the email is in use.
+	CreateUser(context.Context, *domain.User) error
+	...
+}
+```
+
+One storage struct can satisfy many such interfaces, so tests only fake what a use case needs. For a dependency with a single method, use a function type.
+
+## Transactions
+
+The use case decides where a transaction starts and ends, but does not know how it works:
+
+```go
+type UnitOfWork func(ctx context.Context, fn func(context.Context, AccountStore) error) error
+```
+
+- The callback receives a store bound to the transaction. This makes it visible in the signature, unlike a transaction hidden in `context.Context`.
+- Returning an error rolls back. There is no `Commit` to forget.
+- Do not call external APIs inside it. Record an event instead.
+
+There is no need for a unit of work that tracks new, changed and deleted objects. That solves an ORM problem.
+
+## Events and the outbox
+
+Sending an email inside the transaction can send it for a user that is then rolled back. Sending it afterwards can lose it. So:
+
+1. The aggregate records an event (`UserRegistered`).
+2. The use case appends it to an outbox in the same transaction.
+3. A relay reads the outbox, delivers each event, and then removes it.
+
+Delivery is *at least once*, so handlers must be safe to repeat.
+
+## Inputs and outputs
+
+- Take a few typed arguments, or a request struct when there are many.
+- Returning a domain type is fine if it is read-only for the caller. Otherwise return an ID or a view such as `UserView`.
+- Include computed facts, such as "out of stock", so that clients do not repeat the rule.
+
+## Transaction scripts
+
+When there is no rule to protect, one query is better than load, change and save:
+
+```go
+func (l *Library) BlockMember(ctx context.Context, by LibrarianID, member MemberID) error {
+	return l.store.BlockMember(ctx, by, member)
+}
+```
+
+Use this for bulk changes, fields without rules such as remarks, and most admin screens. Load the entity first when the change depends on its current state.
+
+## Third-party services
+
+The use case declares what it needs in domain terms, and an adapter translates. Give a payment provider its own interface rather than hiding it in the repository. If the provider's model is very different from yours, the adapter is also your anti-corruption layer.
+
+## From a feature to code
+
+1. Name the feature: *Manage shipment*.
+2. Write the user story: *As a buyer, I want the cheapest shipment, in order to reduce cost.*
+3. Write a scenario with its rules: *Shipping is free when the order is above $100.*
+4. The scenario becomes a use case method, and each rule becomes a domain function with its own test.

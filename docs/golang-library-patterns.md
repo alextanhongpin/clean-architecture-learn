@@ -1,271 +1,138 @@
-# Writing Good Go Libraries
+# Writing Go libraries
 
-A practical guide to designing Go libraries that are easy to use, testable, and maintainable. This document consolidates patterns we use across projects and is meant to be a living checklist.
+A checklist for Go packages that other code will import. For application structure, see [Architecture](architecture.md).
 
 ## Principles
 
-1. **Library-first mindset** – The library is the product. The application is a consumer. Optimize for clear API surface, not internal cleverness.
-2. **Minimal surface, stable API** – Export only what a consumer needs. Avoid exporting implementation types.
-3. **Dependency inversion** – Depend on interfaces defined by the library. Accept dependencies via constructor, not global state.
-4. **Zero configuration by default, explicit configuration by choice** – Provide sane defaults with `DefaultConfig` and functional options.
-5. **Observability built-in** – Accept `context.Context`, support structured errors, allow hooks for logger/metrics.
-6. **Lifecycle explicit** – If a resource needs cleanup, the constructor must return a `Close()`/`Shutdown()` and document it.
+1. **Small surface.** Export only what a caller needs. Removing something later breaks people.
+2. **Defaults that work.** A caller sets only what differs.
+3. **No global state.** Take dependencies as constructor arguments.
+4. **Explicit lifecycle.** Whatever starts must have a documented way to stop.
+5. **No forced choices.** Do not pick the caller's logger, metrics or router.
 
-## API Design
-
-### Naming and Packages
-
-- Package name is short, lower case, no `go_` prefix.
-- Export one logical thing per package. `pkg/foobar` should contain one public type `Foobar`.
-- Keep the package tree shallow. Prefer `pkg/ <feature>` over deep nesting.
-
-### Constructors and Config
-
-Define a clear config struct and functional options. Embed config into the library struct so consumers cannot mutate it after construction. Since the public API is exposed via an interface, the internal `cfg` field stays private and immutable.
+## Constructors
 
 ```go
-type Config struct {
-    Timeout    time.Duration
-    MaxRetries int
-    Logger     Logger
-}
-
-type Option func(*Config)
-
-func WithTimeout(d time.Duration) Option { ... }
-func WithLogger(l Logger) Option { ... }
-
-type Client struct {
-    cfg Config
-    // private implementation fields
-}
+func New(redis RedisClient, opts ...Option) (*Client, error)
 ```
 
-Dependency vs Config split:
-- **Required for initialization** – e.g. a Redis client, DB pool, or external service client – is passed as explicit constructor arguments, not via Config.
-- **Tunable behavior** – timeouts, retries, logger, feature flags – goes into `Config`.
+- **Required dependencies are arguments.** The compiler then catches a missing one.
+- **Tunables are options.** Timeouts, retries, logger and clock.
+- **Return a concrete type.** Callers [declare the interface they need](usecase.md#interfaces-belong-here). Do not publish a `ClientInterface` next to `Client`.
+- **Validate and return an error.** Do not panic. If nothing can fail, do not return an error.
+- **Do no work.** No I/O and no goroutines. Start those in `Run(ctx)` or `Start`.
+
+Skip the constructor if the zero value is useful, as with `sync.Mutex` and this repository's `once.Group`.
+
+### Options
 
 ```go
-func New(ctx context.Context, redisClient RedisClient, opts ...Option) (*Client, error)
-```
+type Option func(*Client)
 
-If `Config` is empty, apply defaults:
+func WithTimeout(d time.Duration) Option {
+	return func(c *Client) { c.timeout = d }
+}
 
-```go
-func New(ctx context.Context, deps Deps, opts ...Option) (*Client, error) {
-    cfg := DefaultConfig()
-    for _, o := range opts {
-        o(&cfg)
-    }
-    cfg = validateAndFillDefaults(cfg)
-    return &Client{cfg: cfg, ...}, nil
+func New(redis RedisClient, opts ...Option) (*Client, error) {
+	c := &Client{redis: redis, timeout: 5 * time.Second}
+	for _, opt := range opts {
+		opt(c)
+	}
+	if c.timeout <= 0 {
+		return nil, errors.New("mylib: timeout must be positive")
+	}
+	return c, nil
 }
 ```
 
-Rules:
-- Validate config in constructor, fail fast.
-- Provide `DefaultConfig()` or `Default()` helper. If caller passes a zero-value Config, fill defaults.
-- Do not mutate options slice after applying.
-- Keep config struct stable. Add fields with defaults, avoid removing.
-- Never export the struct with setters. Expose behavior only via interface methods.
+A plain `Config` struct is a good alternative when most callers set most fields. Choose one, not both.
 
-### Functional Options vs Builder
+### No context in constructors
 
-- Use functional options for simple libraries with <10 options.
-- Use a builder type for complex initialization with validation steps.
+`New(ctx, …)` does not say whether the context limits the setup or the lifetime of the object. Pass it to the method that uses it instead, and do not store it in a struct.
 
-### Interfaces
+To stop background work, prefer a blocking `Run(ctx) error`, and let the caller choose the goroutine. If the library must own one, keep a `context.CancelFunc` and a `sync.WaitGroup`, and offer `Close`.
 
-- Define interfaces where consumers need to plug in behavior: `type Store interface { ... }`.
-- Keep interfaces small and role-specific. Prefer one-interface-per-role over kitchen sink.
-- Library implements its own interfaces internally; expose only the consumer-facing one.
+## Context
 
-### Context Propagation
+- Any method that blocks or does I/O takes `ctx context.Context` first. Pure functions do not need one.
+- Stop when it ends. Return `context.Cause(ctx)` if the reason matters.
+- Use `context.WithoutCancel` for cleanup that must outlive the request.
 
-- Every long-running or I/O-bound operation accepts `context.Context` as first argument.
-- Respect cancellation and deadlines. Do not leak goroutines.
-- Do not store context in struct fields.
+## Errors
 
-### Error Handling
+- Wrap with `fmt.Errorf("mylib: load %s: %w", key, err)`.
+- Export a sentinel (`ErrNotFound`) for each case that callers handle. They use `errors.Is`, so an `IsNotFound` helper is not needed.
+- Use an error type only when the caller needs its fields.
+- Wrapping with `%w` makes the inner error part of your API. Use `%v` to keep it private.
+- Do not return `nil, nil` for "not found".
 
-- Wrap errors with `fmt.Errorf("...: %w", err)` and define sentinel errors for known cases.
-- Export error constructors: `ErrNotFound`, `IsNotFound(err)`.
-- Never return `nil, nil` for error paths.
+## Cleanup
 
-### Cleanup / Finalizers
+- `Close` can be called more than once (`sync.Once`), and waits for goroutines to end.
+- Add `Shutdown(ctx)` if finishing gracefully can take long.
+- Document it on the constructor: `defer client.Close()`.
 
-If the library allocates resources:
+## Generics and iterators
 
-```go
-type Client struct {
-    cancel context.CancelFunc
-    wg     sync.WaitGroup
-}
+- Use type parameters for containers and helpers that would otherwise return `any`.
+- Accept an interface, not a type parameter, if you only call methods on the value.
+- Return `iter.Seq2[T, error]` for long or paged results. State whether it can be ranged over twice.
 
-func (c *Client) Close() error { ... }
+## Running once per key
 
-func New(...) (*Client, error) { ... defer? }
-```
+| Need | Use |
+| --- | --- |
+| Fire once, ignore the result | `sync.Map.LoadOrStore` |
+| Compute one value lazily | `sync.OnceValue`, `sync.OnceValues` |
+| Compute once per key, waiters can give up | [`once.Group`](../internal/sync/once/once.go) |
+| Share only calls that run at the same time | `golang.org/x/sync/singleflight` |
 
-Guidelines:
-- `Close()` must be idempotent and safe to call multiple times.
-- Document required cleanup with `defer client.Close()`.
-- If background workers exist, use a `context.CancelFunc` and `sync.WaitGroup`.
-- Provide `Shutdown(ctx context.Context)` for graceful shutdown with timeout.
-- Never rely on `defer` inside library to clean up consumer resources.
+`once.Group` keeps every result, errors included, for as long as the group lives. For values that may be dropped, look at the `weak` package.
 
-### Versioning and Compatibility
+## Package naming conventions
 
-- Tag releases semantically.
-- Go 1.22+ `go.mod` with `//go:embed` where appropriate.
-- Avoid breaking changes in minor releases. Use `NewV2` pattern if needed.
+- Use short, lower-case names without a `go_` prefix, and a shallow tree. Avoid `util` and `common`.
+- `types/`: pure helpers on the standard library, no I/O. Examples: `types/stringcase`, `types/set`.
+- `sync/`: coordination inside **one process**. Examples: `sync/once`, `sync/ratelimit`.
+- `dsync/`: coordination **between processes** through Redis, etcd or a database. Examples: `dsync/lock`, `dsync/ratelimit`.
 
-## Package Naming Conventions
-
-Use package prefixes to signal scope and dependencies.
-
-### sync/ vs dsync/ package naming
-
-Use package prefixes to signal safety guarantees.
-
-* `sync/` – per-process, in-memory only. Safe for a single process/VM.
-  Examples: `sync/retry`, `sync/ratelimit`, `sync/cache`.
-  Implementation relies on `sync.Mutex`, `sync.RWMutex`, `atomic`, channels, `sync.Pool`.
-
-* `dsync/` – distributed-safe. Correct under multiple processes/servers sharing state.
-  Examples: `dsync/retry`, `dsync/ratelimit`, `dsync/lock`.
-  Implementation uses external coordination: Redis, etcd, DB, etc.
-
-The API surface is the same, but the guarantees differ. Consumers choose the prefix that matches their deployment model.
-
-Pattern to avoid:
-```go
-// Bad: library hides whether it is local or distributed
-type Retry struct { mu sync.Mutex }
-```
-
-Pattern to embrace:
-- Keep local sync internals private.
-- Provide a dsync variant with explicit backend dependency.
+Never hide the last two behind one type. A caller must see which guarantee they get:
 
 ```go
-// sync/retry
-type Retry struct { mu sync.Mutex }
-func NewRetry() *Retry
-
-// dsync/retry
-type Retry struct { store Distributer }
-func NewRetry(store Distributer) *Retry
+limiter := ratelimit.New(10)        // sync/ratelimit
+limiter := ratelimit.New(redis, 10) // dsync/ratelimit
 ```
 
-Document which package is local only vs requires a distributed backend, and never mix the two behind a single type.
-
-### types/ package naming
-
-* `types/` – pure, dependency-free implementations using only the Go standard library.
-  Examples: `types/stringcase`, `types/sliceutil`, `types/validator`.
-  No external dependencies, no I/O, typically small utility helpers.
-  Use this prefix when the package contains only logic that can be implemented with stdlib types.
-
-## Resource Management
-
-- Use `context` for cancellation.
-- Use `io.Closer` for anything that implements `Close()`.
-- Provide `WithContext` where operations are cancellable.
-- Avoid global singletons. If required, make it explicit with `SetGlobal` and document thread safety.
-
-## Testing Surface
-
-- Export a `testing` subpackage for test helpers.
-- Use table-driven tests with YAML cases via `evaltest` for data-driven units.
-- Provide `NewTestClient(t *testing.T, opts ...Option) *Client` helper.
-- Allow injection of fake `Store` / `Clock` / `Rand` for determinism.
+Put these under `internal/` until another module needs them.
 
 ## Observability
 
-- Accept a `Logger` interface with `Debugf`, `Infof`, `Errorf`.
-- Allow metric hooks: `OnEvent(func(event Event))`.
-- Export a `WithTracer` option.
-- Do not force a logging framework on consumers.
+- Accept a `*slog.Logger` as an option. Default to `slog.New(slog.DiscardHandler)`.
+- Offer hooks (`WithOnRetry(func(attempt int, err error))`) rather than importing a metrics library.
+- Implement `slog.LogValuer` on types that hold secrets.
 
-## Documentation
+## Testing
 
-- Every exported type, function, const must have doc comment.
-- Provide a `example_test.go` with real usage.
-- Include `Quick start` snippet in README.
-- Document lifecycle: New → Use → Close.
+- Write table-driven tests. YAML cases through `evaltest` suit units that are mostly data.
+- Test cancellation and errors as well as success. Use `testing/synctest` for timers and goroutines.
+- Put reusable helpers in a `mylibtest` package.
+- Accept a clock and a random source as options.
+- Write `Example` functions. They are documentation that `go test` keeps correct.
 
-## Common Patterns Checklist
+## Compatibility
 
-- [ ] Constructor validates config and returns error, not panic.
-- [ ] Config is a struct with functional options and is embedded private in the struct.
-- [ ] Required dependencies are passed explicitly to constructor, tunables go via Config/Options.
-- [ ] Config defaults are applied when empty; no zero-value surprises.
-- [ ] All public methods accept `context.Context`.
-- [ ] Close/Shutdown is idempotent and documented.
-- [ ] No exported global state.
-- [ ] Interfaces are small and named by role.
-- [ ] Errors are wrapped and identifiable.
-- [ ] Sync primitives are private.
-- [ ] `sync/` vs `dsync/` packages are clearly separated and documented.
-- [ ] Tests exist for happy path, error path, context cancellation.
-- [ ] Benchmarks for hot paths.
-- [ ] Examples compile with `go test -run Example`.
+- Tag semantic versions. A breaking change after v1 needs a new major version, and its module path ends in `/v2`.
+- Set `go` in `go.mod` to the oldest version you test with.
+- Adding a method to an exported interface breaks everyone who implements it.
 
-## Anti-patterns to Avoid
+## Checklist
 
-- **Constructor does work** – Keep New cheap; start workers with `Start()`.
-- **Hidden goroutines** – If you start goroutines, document and provide Stop.
-- **Leaking implementation** – Do not export `*sql.DB` or concrete types.
-- **Over-generic API** – Avoid `interface{}` and reflection.
-- **Config by environment variables only** – Provide struct config, allow env loader separately.
-
-## Example Skeleton
-
-```go
-package mylib
-
-type Config struct {
-    Timeout time.Duration
-}
-
-func DefaultConfig() Config { return Config{Timeout: 5 * time.Second} }
-
-type Option func(*Config)
-
-func WithTimeout(d time.Duration) Option { ... }
-
-type Client struct {
-    cfg Config
-    // private fields, no exported setters
-}
-
-type ClientIFace interface {
-    Do(ctx context.Context, in Input) (Output, error)
-}
-
-func New(ctx context.Context, deps Deps, opts ...Option) (*Client, error) {
-    cfg := DefaultConfig()
-    for _, o := range opts { o(&cfg) }
-    cfg = validateAndFillDefaults(cfg)
-    // deps validated here
-    return &Client{cfg: cfg, ...}, nil
-}
-
-func (c *Client) Do(ctx context.Context, in Input) (Output, error) { ... }
-
-func (c *Client) Close() error { ... }
-```
-
-## Relationship to Clean Architecture
-
-Libraries are typically Infrastructure/Adapter layers. Follow clean architecture layering:
-- Domain / Usecase code stays free of library specifics.
-- Library defines Ports as Go interfaces.
-- Applications provide Adapters.
-
-See `go-clean-architecture` skill for layering conventions: `domain`, `usecase`, `ports`, `repository`, `controller`.
-
----
-
-This document is a brainstorm. Add real examples from the codebase as they emerge.
+- [ ] Every exported name has a doc comment and a reason to be exported.
+- [ ] Constructors return concrete types, take no context and do no work.
+- [ ] Defaults are documented.
+- [ ] Every goroutine has an owner and a way to stop.
+- [ ] `Close` is safe to call twice.
+- [ ] Callers can match errors with `errors.Is` or `errors.As`.
+- [ ] Docs state what is safe for concurrent use.
+- [ ] Hot paths have benchmarks.

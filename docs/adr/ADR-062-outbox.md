@@ -1,0 +1,17 @@
+# ADR 062: Events go through an outbox
+
+Status: accepted. Replaces 028, 039.
+
+## Context
+
+Side effects during a transaction may outlive a rollback, and side effects after it may be lost.
+
+## Decision
+
+Aggregates record events, which form a closed set through an unexported interface method. The use case stores them in the same transaction, and a relay delivers them.
+
+## Consequences
+
+No event is lost or invented. Handlers run at least once and must be idempotent, and there is a delay.
+
+Details: [Use cases](../usecase.md#events-and-the-outbox)

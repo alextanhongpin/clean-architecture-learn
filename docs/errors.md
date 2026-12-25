@@ -1,0 +1,54 @@
+# Errors and validation
+
+Code: [`internal/domain/errors.go`](../internal/domain/errors.go) and `fail` in [`internal/controller/http.go`](../internal/controller/http.go).
+
+## Kinds and specific errors
+
+The domain defines a few *kinds*, and each specific error wraps one:
+
+```go
+var ErrConflict = errors.New("conflict")
+var ErrEmailTaken = fmt.Errorf("%w: email is taken", ErrConflict)
+```
+
+- The domain and use cases match the specific error: `errors.Is(err, domain.ErrEmailTaken)`.
+- The controller matches the kind: `errors.Is(err, domain.ErrConflict)` becomes 409. A new specific error needs no change there.
+
+`errors.Is` takes the error first and the target second. Swapping them compiles, and then fails to match wrapped errors.
+
+## Who translates what
+
+| Layer | Turns | Into |
+| --- | --- | --- |
+| Adapter | `sql.ErrNoRows`, a constraint violation | `domain.ErrUserNotFound`, `domain.ErrEmailTaken` |
+| Use case | Nothing. It returns domain errors as they are | |
+| Controller | A domain error kind | A status code and message |
+| Controller | Anything else | 500 with a generic message, and a log entry |
+
+Unknown errors may contain connection strings or SQL, so never send them to a client.
+
+Outside the domain, add context with `%w`: `fmt.Errorf("load user %s: %w", id, err)`. Do it where the extra detail helps, not at every return.
+
+## Several errors at once
+
+`errors.Join` keeps every error, and `errors.Is` checks each of them. There is no need for a custom aggregate error type. It also returns nil when every argument is nil, so it is safe to return directly.
+
+Beware of returning a nil pointer of a concrete error type as an `error`: the result is not nil.
+
+## Validation
+
+There are two checks, and they answer different questions.
+
+| | Input validation | Domain rules |
+| --- | --- | --- |
+| Question | Is this request complete and well formed? | Is this allowed? |
+| Where | Controller | Domain constructors and methods |
+| Examples | Required field, wrong type, body too large | Email format, minimum age, expired token |
+| Reports | Every bad field, by name | A domain error |
+| Status here | 400 | 422, 404, 409 or 410 |
+
+The domain never relies on the controller having checked first, because a CLI or consumer may call it too.
+
+A third group can only be checked by another system, such as a unique email or an OTP. Attempt the operation and translate the failure. See [uniqueness](repository.md#uniqueness).
+
+To share form rules with a frontend, publish a JSON Schema or accept a `validateOnly` flag.

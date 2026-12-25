@@ -1,0 +1,46 @@
+# Controllers
+
+A controller connects one transport to the use cases. HTTP is the example here. gRPC, GraphQL, CLI commands and queue consumers play the same role. Code: [`internal/controller`](../internal/controller).
+
+## Responsibilities
+
+Parse, validate, authorize, call one use case, render. It also owns versioning, middleware and localization. It holds no business rules.
+
+```go
+mux.HandleFunc("POST /users", handle(h, http.StatusCreated, h.register))
+```
+
+`handle` is generic over the request and response types. Decoding, validation, encoding and error mapping are written once, and each endpoint is a plain function that is easy to test:
+
+```go
+func (h *handler) register(ctx context.Context, r registerRequest) (registerResponse, error)
+```
+
+## Request types
+
+- Keep them, and their JSON tags, unexported in this package.
+- Give each a `validate` method. See [validation](errors.md#validation).
+- Limit the body size with `http.MaxBytesReader`.
+- Return only the fields a client needs. The user list leaves out emails.
+
+Prefer a specific endpoint per need over one with every filter. Clients come to depend on each filter you expose.
+
+## Authorization
+
+- **Who are you?** Middleware verifies the session or JWT and passes a typed identity on. Token parsing never reaches the use case.
+- **May you do this at all?** Check roles and scopes here.
+- **May you do this to *this* record?** Ownership and tenancy need data, so the use case or the query checks them.
+
+A small interface is enough when policies grow:
+
+```go
+type AccessControl interface {
+	Allow(ctx context.Context, actor Actor, op Operation, res Resource) error
+}
+```
+
+## Health and metrics
+
+- Expose liveness (the process runs) and readiness (it can serve). Readiness checks the database, cache and services it cannot work without.
+- Measure rate, errors and duration for each route.
+- Log what the user tried to do and the result: `payment.capture`, `result=failed`.
