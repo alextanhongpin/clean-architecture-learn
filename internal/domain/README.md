@@ -33,6 +33,9 @@ Callers pass in the current time, IDs and tokens.
 - Confirming clears `Token` and `TokenSentAt`. A second call therefore fails with `ErrTokenExpired`. `[user.go:User.ConfirmEmail]`
 - Each specific error wraps exactly one kind, so outer layers can branch on kinds with `errors.Is`. `[errors.go:ErrInvalid]`
 - Only this package can add an `Event`, because its method is unexported. When you add one, update the type switches over `Event`. `[event.go:Event]`
+- `Token` redaction has gaps. Printing a `User` with `%v` shows the raw token, because `fmt` skips `String` on values inside unexported fields. `encoding/json` also writes it, for example from `UserState` or `UserRegistered`. Do not log or marshal these. `[value.go:Token]` `[user.go:User]` `[event.go:UserRegistered]`
+- `Email` is not normalized, so addresses that differ only in letter case are different values. `[value.go:Email.Validate]`
+- `NewUser` and `ConfirmEmail` do not check `now`. Confirming with a zero time returns nil but leaves `Confirmed()` false. `[user.go:User.ConfirmEmail]` `[user.go:User.Confirmed]`
 
 ## Side Effects
 - None outside memory. `NewUser` and `ConfirmEmail` record events on the `User`, and `TakeEvents` clears them. `[user.go:User.TakeEvents]`

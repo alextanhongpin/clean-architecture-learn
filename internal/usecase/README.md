@@ -38,6 +38,10 @@ Required of adapters (documented contracts, not checked by the compiler):
 - `UnitOfWork` commits when the callback returns nil and rolls back otherwise. The callback uses only the store it is given. `[account.go:UnitOfWork]`
 - `CreateUser` returns `domain.ErrEmailTaken` when the email is in use. `UserByToken` and `UpdateUser` return `domain.ErrUserNotFound` when there is no match. `[account.go:AccountStore]`
 - `ListUsers` iteration stops after the first non-nil error. `[account.go:UserLister]`
+- `UnitOfWork` must not run the callback more than once. `Register` takes the user's events inside the callback, so a retry saves the user but loses `UserRegistered`, and no confirmation mail is sent. `[account.go:Account.Register]`
+- The transaction must stop two `ConfirmEmail` calls from using one token at the same time, for example with a row lock. Otherwise both can succeed and record `EmailConfirmed` twice. `[account.go:Account.ConfirmEmail]`
+- `UpdateUser` must save empty fields too, because confirming clears the token. `[account.go:AccountStore]`
+- To store a token, convert it with `string(token)`. Formatting it with `fmt` stores `[REDACTED]`. `[account.go:AccountStore]`
 
 ## Side Effects
 

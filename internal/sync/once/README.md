@@ -16,6 +16,9 @@ other package in this module imports it.
 - `fn` runs with the first caller's context, so cancelling that context can fail the call for everyone. `[once.go:Group.Do]`
 - A waiter whose own context ends first returns early with `context.Cause`. A result that is already available is returned even if the context has ended. `[once.go:Group.Do]`
 - A panic in `fn` reaches the first caller; waiters and later callers get `ErrAborted`. `[once.go:Group.Do]`
+- `fn` must not call `Do` with the same key on the same `Group`, directly or through another key's `fn`. It would wait for itself until the context passed to the inner call ends. `[once.go:Group.Do]`
+- `fn` runs even if the first caller's context has already ended, and that caller cannot return before `fn` does. `[once.go:Group.Do]`
+- Every caller gets the same value, not a deep copy. Do not modify a returned pointer, slice or map. `[once.go:Group.Do]`
 - Do not copy a `Group` after first use, because it contains a `sync.Map`. `[once.go:Group]`
 
 ## Side Effects

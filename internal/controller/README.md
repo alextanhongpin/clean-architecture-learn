@@ -44,6 +44,13 @@ Errors are `{"error"}`, plus `"fields"` when required fields are empty.
 - `GET /users` collects every user before it responds, so an error midway
   returns an error response, not a partial list. An empty list is `[]`, not
   `null`. `[http.go:handler.listUsers]`
+- Decoding is lenient: unknown fields, data after the first JSON value and the
+  `Content-Type` header are ignored. `[http.go:handle]`
+- A required field fails only when it is empty, so a name of spaces is accepted.
+  `[http.go:registerRequest.validate]`
+- `GET /users` has no limit or pagination. `[http.go:handler.listUsers]`
+- Context errors, such as a cancelled request, are treated as unknown: they are
+  logged and answered with 500. `[http.go:handler.fail]`
 
 ## Side Effects
 

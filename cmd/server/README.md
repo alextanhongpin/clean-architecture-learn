@@ -17,6 +17,10 @@ data is lost when the process stops.
 - Shutdown waits up to 10 seconds for open requests. It does not wait for the relay, so undelivered events are lost. `[main.go:run]`
 - Request headers must arrive within 5 seconds. `[main.go:run]`
 - `sendMail` must handle every `domain.Event`; an unknown event returns an error and stays at the head of the outbox, blocking later events. `[main.go:sendMail]`
+- The use cases, the user list and the relay must share one `memory.DB`. Otherwise events are never delivered and lists stay empty. `[main.go:run]`
+- The `listening` log line does not mean the port is open. It is written before the bind result is known, so do not use it as a readiness signal. `[main.go:run]`
+- A second Ctrl+C during shutdown does nothing. `[main.go:main]`
+- There is no TLS, authentication, or time limit on reading a request body or writing a response. Keep `ADDR` on localhost. `[main.go:run]`
 
 ## Side Effects
 - Listens for HTTP connections on `ADDR`. `[main.go:run]`
