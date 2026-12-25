@@ -17,12 +17,15 @@ const root = "github.com/alextanhongpin/clean-architecture-learn/internal/"
 // A new package must be added here, which makes its place in the architecture
 // explicit.
 var allowed = map[string][]string{
-	"domain":           {},
-	"domain/accounts":  {"domain"},
-	"usecase/accounts": {"domain", "domain/accounts"},
-	"controller":       {"domain", "domain/accounts", "usecase/accounts"},
-	"adapter/memory":   {"domain", "domain/accounts", "usecase/accounts"},
-	"sync/once":        {},
+	"domain":                {},
+	"domain/accounts":       {"domain"},
+	"domain/notifications":  {"domain"},
+	"usecase/accounts":      {"domain", "domain/accounts"},
+	"usecase/notifications": {"domain", "domain/notifications"},
+	"controller":            {"domain", "domain/accounts", "usecase/accounts"},
+	"adapter/mail":          {"domain", "domain/notifications", "usecase/notifications"},
+	"adapter/memory":        {"domain", "domain/accounts", "domain/notifications", "usecase/accounts", "usecase/notifications"},
+	"sync/once":             {},
 }
 
 // forbidden returns the imports that layer may not have.
@@ -51,6 +54,14 @@ func TestForbidden(t *testing.T) {
 		"inner layer":      {"usecase/accounts", root + "domain/accounts", false},
 		"outer layer":      {"domain/accounts", root + "usecase/accounts", true},
 		"third party":      {"domain/accounts", "github.com/lib/pq", true},
+
+		// Features do not import each other, in either direction.
+		"accounts rules, notifications rules":       {"domain/accounts", root + "domain/notifications", true},
+		"notifications rules, accounts rules":       {"domain/notifications", root + "domain/accounts", true},
+		"accounts use case, notifications rules":    {"usecase/accounts", root + "domain/notifications", true},
+		"notifications use case, accounts rules":    {"usecase/notifications", root + "domain/accounts", true},
+		"accounts use case, notifications use case": {"usecase/accounts", root + "usecase/notifications", true},
+		"notifications use case, accounts use case": {"usecase/notifications", root + "usecase/accounts", true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

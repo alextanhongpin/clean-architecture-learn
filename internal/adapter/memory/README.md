@@ -2,17 +2,19 @@
 
 ## Overview
 
-An in-process storage adapter, in the place a Postgres adapter would take. It stores user state, implements the storage interfaces declared in [`internal/usecase/accounts`](../../usecase/accounts/README.md), which is imported as `accountsuc`, and returns domain errors. Data is lost when the process stops.
+An in-process storage adapter, in the place a Postgres adapter would take. It serves both features: it stores users, events and notification results, and implements the storage interfaces declared in [`internal/usecase/accounts`](../../usecase/accounts/README.md) and [`internal/usecase/notifications`](../../usecase/notifications/README.md), which are imported as `accountsuc` and `notificationsuc`. It returns domain errors. Data is lost when the process stops.
 
 ## Interface
 
 - `DB`: the database. The zero value is ready to use. `[memory.go:DB]`
   - `InTx(ctx, fn) error`: runs `fn` in a transaction. `[memory.go:DB.InTx]`
   - `ListUsers(ctx, after, limit) (accountsuc.UserPage, error)`: returns one page of users, or `accounts.ErrCursorUnknown` if no user has the ID `after`; implements `accountsuc.UserLister`. `[memory.go:DB.ListUsers]`
-  - `Relay(ctx, handle) error`: passes outbox events to `handle` until the outbox is empty or an error occurs. `[memory.go:DB.Relay]`
+  - `Relay(ctx, handle) error`: passes outbox events and their IDs to `handle` until the outbox is empty or an error occurs. `[memory.go:DB.Relay]`
+  - `FindNotification(ctx, id) (n, found, err)` and `SaveNotification(ctx, n) error`: the result for an event; implement `notificationsuc.Store`. `[memory.go:DB.FindNotification]` `[memory.go:DB.SaveNotification]`
 - `Tx`: the data inside a transaction; implements `accountsuc.AccountStore`. Get one from `InTx`. `[memory.go:Tx]`
   - `CreateUser(ctx, user) error`: returns `accounts.ErrEmailTaken` if the email is in use. `[memory.go:Tx.CreateUser]`
-  - `UserByToken(ctx, token) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the token. `[memory.go:Tx.UserByToken]`
+  - `UserByID(ctx, id) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the ID. `[memory.go:Tx.UserByID]`
+  - `UserByTokenHash(ctx, hash) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the hash. `[memory.go:Tx.UserByTokenHash]`
   - `UpdateUser(ctx, user) error`: returns `accounts.ErrUserNotFound` if the user is not stored. `[memory.go:Tx.UpdateUser]`
   - `AppendEvents(ctx, events...) error`: adds events to the outbox on commit. `[memory.go:Tx.AppendEvents]`
 
@@ -23,7 +25,10 @@ An in-process storage adapter, in the place a Postgres adapter would take. It st
 - `DB` methods are safe for concurrent use. `Tx` has no locking of its own. `[memory.go:DB]` `[memory.go:Tx]`
 - `CreateUser` enforces unique emails; `UpdateUser` does not check them. `[memory.go:Tx.CreateUser]` `[memory.go:Tx.UpdateUser]`
 - `CreateUser` returns an error if the ID is already stored. It is not a domain error, so the API answers 500. `[memory.go:Tx.CreateUser]`
-- `UserByToken` with an empty token can return any confirmed user. The use case rejects empty tokens; other callers must do the same. `[memory.go:Tx.UserByToken]`
+- `UserByTokenHash` with an empty hash finds nobody, because users without a token have an empty hash. `[memory.go:Tx.UserByTokenHash]`
+- Event IDs start at 1, follow the order of commits and are never reused. An event that is delivered again keeps its ID. `[memory.go:DB.InTx]`
+- `SaveNotification` returns a plain error if the event already has a result, and keeps the first one. `[memory.go:DB.SaveNotification]`
+- Only the hash of a token reaches this package. `[memory.go:DB]`
 - Do not keep a `Tx` after `fn` returns. After a commit it shares its map with the `DB`, so using it changes stored data without the lock. `[memory.go:DB.InTx]`
 - `InTx` checks the context once, before `fn` runs. If the context is cancelled later and `fn` returns nil, the transaction still commits. `[memory.go:DB.InTx]`
 - `Relay` does not check the context; it only passes it to `handle`. `[memory.go:DB.Relay]`
@@ -36,7 +41,7 @@ An in-process storage adapter, in the place a Postgres adapter would take. It st
 
 ## Side Effects
 
-- Changes the users and outbox held in process memory. There is no disk or network access in this package. `[memory.go:DB.InTx]` `[memory.go:DB.Relay]`
+- Changes the users, outbox and notification results held in process memory. Results are never removed. There is no disk or network access in this package. `[memory.go:DB.InTx]` `[memory.go:DB.Relay]` `[memory.go:DB.SaveNotification]`
 - `InTx` holds the database lock while `fn` runs, which blocks the other `DB` methods. `[memory.go:DB.mu]`
 - `Relay` calls `handle` without the database lock, but holds a separate lock that blocks other `Relay` calls. `[memory.go:DB.relayMu]`
 

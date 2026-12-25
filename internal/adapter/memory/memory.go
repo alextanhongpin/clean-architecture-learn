@@ -12,23 +12,33 @@ import (
 	"sync"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/notifications"
 	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
+	notificationsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/notifications"
 )
 
 // Compile-time checks that the adapter still satisfies its ports.
 var (
 	_ accountsuc.AccountStore = (*Tx)(nil)
 	_ accountsuc.UserLister   = (*DB)(nil)
+	_ notificationsuc.Store   = (*DB)(nil)
 )
 
 // DB is an in-memory database. The zero value is ready to use, and all methods
 // are safe for concurrent use.
 type DB struct {
-	mu     sync.Mutex
-	users  map[accounts.UserID]accounts.UserState
-	outbox []accounts.Event
+	mu            sync.Mutex
+	users         map[accounts.UserID]accounts.UserState
+	outbox        []outboxRow
+	lastEventID   notifications.EventID
+	notifications map[notifications.EventID]notifications.Notification
 
 	relayMu sync.Mutex // Held by Relay so that events are delivered in order.
+}
+
+type outboxRow struct {
+	id    notifications.EventID
+	event accounts.Event
 }
 
 // Tx is the view of a DB inside a transaction.
@@ -54,7 +64,10 @@ func (db *DB) InTx(ctx context.Context, fn func(context.Context, *Tx) error) err
 		return err
 	}
 	db.users = tx.users
-	db.outbox = append(db.outbox, tx.events...)
+	for _, event := range tx.events {
+		db.lastEventID++
+		db.outbox = append(db.outbox, outboxRow{db.lastEventID, event})
+	}
 	return nil
 }
 
@@ -100,10 +113,10 @@ func compareUsers(a, b accounts.UserState) int {
 	return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 }
 
-// Relay hands each outbox event to handle in order and removes it once handle
-// succeeds. It stops at the first error, leaving that event for the next call,
-// so delivery is at least once and handle must be idempotent.
-func (db *DB) Relay(ctx context.Context, handle func(context.Context, accounts.Event) error) error {
+// Relay hands each outbox event and its ID to handle, in order, and removes it
+// once handle succeeds. It stops at the first error, leaving that event for the
+// next call, so delivery is at least once and handle must be idempotent.
+func (db *DB) Relay(ctx context.Context, handle func(context.Context, notifications.EventID, accounts.Event) error) error {
 	db.relayMu.Lock()
 	defer db.relayMu.Unlock()
 
@@ -113,10 +126,10 @@ func (db *DB) Relay(ctx context.Context, handle func(context.Context, accounts.E
 			db.mu.Unlock()
 			return nil
 		}
-		event := db.outbox[0]
+		row := db.outbox[0]
 		db.mu.Unlock()
 
-		if err := handle(ctx, event); err != nil {
+		if err := handle(ctx, row.id, row.event); err != nil {
 			return err
 		}
 
@@ -124,6 +137,35 @@ func (db *DB) Relay(ctx context.Context, handle func(context.Context, accounts.E
 		db.outbox = db.outbox[1:]
 		db.mu.Unlock()
 	}
+}
+
+// FindNotification returns the result for an event, if there is one.
+func (db *DB) FindNotification(ctx context.Context, id notifications.EventID) (n notifications.Notification, found bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return notifications.Notification{}, false, err
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	n, found = db.notifications[id]
+	return n, found, nil
+}
+
+// SaveNotification stores the result for an event. A second result for the same
+// event is a bug in the caller, so it is not a domain error.
+func (db *DB) SaveNotification(ctx context.Context, n notifications.Notification) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if _, ok := db.notifications[n.EventID]; ok {
+		return fmt.Errorf("memory: event %d already has a result", n.EventID)
+	}
+	if db.notifications == nil {
+		db.notifications = make(map[notifications.EventID]notifications.Notification)
+	}
+	db.notifications[n.EventID] = n
+	return nil
 }
 
 // CreateUser inserts a user, enforcing a unique email and ID. A duplicate ID is
@@ -142,10 +184,23 @@ func (tx *Tx) CreateUser(_ context.Context, user *accounts.User) error {
 	return nil
 }
 
-// UserByToken finds the user holding token.
-func (tx *Tx) UserByToken(_ context.Context, token accounts.Token) (*accounts.User, error) {
+// UserByID finds the user with an ID.
+func (tx *Tx) UserByID(_ context.Context, id accounts.UserID) (*accounts.User, error) {
+	row, ok := tx.users[id]
+	if !ok {
+		return nil, accounts.ErrUserNotFound
+	}
+	return accounts.RestoreUser(row), nil
+}
+
+// UserByTokenHash finds the user whose token has the hash. Users without a token
+// have an empty hash, so an empty hash finds nobody.
+func (tx *Tx) UserByTokenHash(_ context.Context, hash accounts.TokenHash) (*accounts.User, error) {
+	if hash == "" {
+		return nil, accounts.ErrUserNotFound
+	}
 	for row := range maps.Values(tx.users) {
-		if row.Token == token {
+		if row.TokenHash == hash {
 			return accounts.RestoreUser(row), nil
 		}
 	}

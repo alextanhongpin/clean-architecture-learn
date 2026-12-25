@@ -1,6 +1,6 @@
 # Errors and validation
 
-Code: the kinds in [`internal/domain/errors.go`](../internal/domain/errors.go), the specific errors in [`internal/domain/accounts/errors.go`](../internal/domain/accounts/errors.go), and `fail` in [`internal/controller/http.go`](../internal/controller/http.go).
+Code: the kinds in [`internal/domain/errors.go`](../internal/domain/errors.go), the specific errors in [`internal/domain/accounts/errors.go`](../internal/domain/accounts/errors.go) and [`internal/domain/notifications/notification.go`](../internal/domain/notifications/notification.go), and `fail` in [`internal/controller/http.go`](../internal/controller/http.go).
 
 ## Kinds and specific errors
 
@@ -14,7 +14,7 @@ var ErrConflict = errors.New("conflict")
 var ErrEmailTaken = fmt.Errorf("%w: email is taken", domain.ErrConflict)
 ```
 
-- Code that reacts to one case matches the specific error: `errors.Is(err, accounts.ErrEmailTaken)`. Here only the tests do, because the use cases return every error as it is.
+- Code that reacts to one case matches the specific error: `errors.Is(err, accounts.ErrEmailTaken)`. For example, `cmd/server` matches `accounts.ErrAlreadyConfirmed` to skip a mail, and Notifications matches `notifications.ErrRejected` to record a result.
 - The controller matches the kind: `errors.Is(err, domain.ErrConflict)` becomes 409. A new specific error needs no change there.
 
 `errors.Is` takes the error first and the target second. Swapping them compiles, and then fails to match wrapped errors.
@@ -23,8 +23,8 @@ var ErrEmailTaken = fmt.Errorf("%w: email is taken", domain.ErrConflict)
 
 | Layer | Turns | Into |
 | --- | --- | --- |
-| Adapter | `sql.ErrNoRows`, a constraint violation | `accounts.ErrUserNotFound`, `accounts.ErrEmailTaken` |
-| Use case | Nothing. It returns domain errors as they are | |
+| Adapter | `sql.ErrNoRows`, a constraint violation, an address that can never receive mail | `accounts.ErrUserNotFound`, `accounts.ErrEmailTaken`, `notifications.ErrRejected` |
+| Use case | Nothing. It returns domain errors as they are, or handles them | |
 | Controller | A domain error kind | A status code and message |
 | Controller | Anything else | 500 with a generic message, and a log entry |
 
@@ -48,7 +48,7 @@ There are two checks, and they answer different questions.
 | --- | --- | --- |
 | Question | Is this request complete and well formed? | Is this allowed? |
 | Where | Controller | Domain constructors and methods |
-| Examples | Required field, wrong type, page limit out of range, body too large | Email format, minimum age, expired token |
+| Examples | Required field, wrong type, page limit out of range, body too large | Email format and length, control characters in a name, minimum age, expired token |
 | Reports | Every missing or malformed field, by name | A domain error |
 | Status here | 400 | 422, 404, 409 or 410 |
 

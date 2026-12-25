@@ -2,12 +2,17 @@ package accounts_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/notifications"
 	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
 )
 
@@ -29,7 +34,7 @@ func newFixture() *fixture {
 func (f *fixture) events(t *testing.T) []accounts.Event {
 	t.Helper()
 	var events []accounts.Event
-	err := f.db.Relay(t.Context(), func(_ context.Context, e accounts.Event) error {
+	err := f.db.Relay(t.Context(), func(_ context.Context, _ notifications.EventID, e accounts.Event) error {
 		events = append(events, e)
 		return nil
 	})
@@ -39,21 +44,34 @@ func (f *fixture) events(t *testing.T) []accounts.Event {
 	return events
 }
 
-func (f *fixture) register(t *testing.T) accounts.Token {
+// register adds Ann and removes her event from the outbox.
+func (f *fixture) register(t *testing.T) accounts.UserID {
 	t.Helper()
-	if _, err := f.Register(t.Context(), "Ann", "ann@example.com"); err != nil {
+	id, err := f.Register(t.Context(), "Ann", "ann@example.com")
+	if err != nil {
 		t.Fatal(err)
 	}
-	events := f.events(t)
-	if len(events) != 1 {
-		t.Fatalf("got %d events, want 1", len(events))
+	if got, want := f.events(t), []accounts.Event{accounts.UserRegistered{UserID: id}}; !slices.Equal(got, want) {
+		t.Fatalf("Register recorded %+v, want %+v", got, want)
 	}
-	return events[0].(accounts.UserRegistered).Token
+	return id
+}
+
+func (f *fixture) issue(t *testing.T, id accounts.UserID) accounts.Token {
+	t.Helper()
+	issued, err := f.IssueToken(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issued.Email != "ann@example.com" {
+		t.Errorf("issued for %q, want ann@example.com", string(issued.Email))
+	}
+	return issued.Token
 }
 
 func TestRegisterThenConfirm(t *testing.T) {
 	f := newFixture()
-	token := f.register(t)
+	token := f.issue(t, f.register(t))
 
 	if err := f.ConfirmEmail(t.Context(), token); err != nil {
 		t.Fatal(err)
@@ -105,19 +123,73 @@ func TestRegisterDuplicateEmailLeavesNoEvent(t *testing.T) {
 	}
 }
 
-func TestConfirmEmailExpired(t *testing.T) {
-	f := newFixture()
-	token := f.register(t)
-	f.now = f.now.Add(accounts.ConfirmWithin + time.Second)
+// The time that an event waits in the outbox does not use up the token.
+func TestTokenExpiresAfterIssue(t *testing.T) {
+	tests := map[string]struct {
+		after time.Duration
+		want  error
+	}{
+		"in time":  {accounts.ConfirmWithin, nil},
+		"too late": {accounts.ConfirmWithin + time.Second, accounts.ErrTokenExpired},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture()
+			id := f.register(t)
+			f.now = f.now.Add(time.Hour)
+			token := f.issue(t, id)
+			f.now = f.now.Add(tt.after)
 
-	if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, accounts.ErrTokenExpired) {
-		t.Errorf("ConfirmEmail() = %v, want %v", err, accounts.ErrTokenExpired)
+			if err := f.ConfirmEmail(t.Context(), token); !errors.Is(err, tt.want) {
+				t.Errorf("ConfirmEmail() = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestIssueTokenReplacesEarlierToken(t *testing.T) {
+	f := newFixture()
+	id := f.register(t)
+	first, second := f.issue(t, id), f.issue(t, id)
+
+	if err := f.ConfirmEmail(t.Context(), first); !errors.Is(err, accounts.ErrUserNotFound) {
+		t.Errorf("ConfirmEmail(first token) = %v, want %v", err, accounts.ErrUserNotFound)
+	}
+	if err := f.ConfirmEmail(t.Context(), second); err != nil {
+		t.Errorf("ConfirmEmail(second token) = %v, want nil", err)
+	}
+}
+
+func TestIssueTokenErrors(t *testing.T) {
+	f := newFixture()
+	id := f.register(t)
+	if err := f.ConfirmEmail(t.Context(), f.issue(t, id)); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[accounts.UserID]error{id: accounts.ErrAlreadyConfirmed, "unknown": accounts.ErrUserNotFound} {
+		issued, err := f.IssueToken(t.Context(), id)
+		if !errors.Is(err, want) {
+			t.Errorf("IssueToken(%s) = %v, want %v", id, err, want)
+		}
+		if issued != (accountsuc.Issued{}) {
+			t.Errorf("IssueToken(%s) returned a token with its error", id)
+		}
+	}
+}
+
+func TestIssuedIsRedacted(t *testing.T) {
+	issued := accountsuc.Issued{Email: "ann@example.com", Token: "secret"}
+	if got := fmt.Sprintf("%v %+v %#v", issued, issued, issued); strings.Contains(got, "secret") {
+		t.Errorf("printing leaks the token: %s", got)
+	}
+	if got, err := json.Marshal(issued); err == nil {
+		t.Errorf("json.Marshal() = %s, want an error", got)
 	}
 }
 
 func TestConfirmEmailRejectsEmptyToken(t *testing.T) {
 	f := newFixture()
-	if err := f.ConfirmEmail(t.Context(), f.register(t)); err != nil {
+	if err := f.ConfirmEmail(t.Context(), f.issue(t, f.register(t))); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.ConfirmEmail(t.Context(), ""); !errors.Is(err, accounts.ErrTokenRequired) {
@@ -146,7 +218,8 @@ func TestRetriedTransactionKeepsEvents(t *testing.T) {
 	}
 	f := &fixture{Account: accountsuc.NewAccount(inTx, db), db: db}
 
-	token := f.register(t) // Fails unless exactly one event was recorded.
+	id := f.register(t) // Fails unless exactly one event was recorded.
+	token := f.issue(t, id)
 	if err := f.ConfirmEmail(t.Context(), token); err != nil {
 		t.Fatal(err)
 	}

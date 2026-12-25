@@ -31,10 +31,10 @@ Start with the domain package: if rules are hidden in SQL and handlers, no docum
 Work from the inside out. Skip a step that has nothing to add.
 
 1. Write the rule in the feature's domain package, such as `internal/domain/accounts`, with a test.
-2. Add a method to `Account` in `internal/usecase/accounts/account.go`. If it needs new storage, add that to `AccountStore`, or to `UserLister` for a read.
+2. Add a method to the feature's use cases, such as `Account` in `internal/usecase/accounts/account.go`. If it needs new storage, add that to `AccountStore`, or to `UserLister` for a read.
 3. Implement the new storage method in `internal/adapter/memory`, with a test. The use case tests run on this adapter, so test the use case now too.
 4. In `internal/controller/http.go`, add the use case method to `Accounts` and the route to `New`. Add a case to `TestRoutes`.
-5. In `cmd/server/main.go`, connect any new dependency. Handle any new event in `sendMail`, because an unknown one blocks the outbox.
+5. In `cmd/server/main.go`, connect any new dependency. Handle any new event in `connect`, because an unknown one blocks the outbox.
 6. If you added a package under `internal/`, list its imports in `allowed` in `internal/dependency_test.go`.
 
 Then run `make test`.

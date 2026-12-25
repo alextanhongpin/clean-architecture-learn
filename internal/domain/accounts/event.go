@@ -5,10 +5,9 @@ package accounts
 type Event interface{ event() }
 
 // UserRegistered is recorded when a user signs up with an unconfirmed email.
+// There is no token yet: whoever sends the mail asks for one.
 type UserRegistered struct {
 	UserID UserID
-	Email  Email
-	Token  Token
 }
 
 // EmailConfirmed is recorded when a user proves ownership of their email.

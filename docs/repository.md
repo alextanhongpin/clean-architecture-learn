@@ -59,7 +59,7 @@ ListUsers(ctx context.Context, after accounts.UserID, limit int) (UserPage, erro
 
 ## Query names
 
-Prefer explicit methods to a generic `Find(filter)`: they are easy to search for, test and index. Say what is matched, not what is valid. `UserByToken` is right. `UserByValidToken` hides the expiry rule in SQL, and then "not found" and "expired" look the same.
+Prefer explicit methods to a generic `Find(filter)`: they are easy to search for, test and index. Say what is matched, not what is valid. `UserByTokenHash` is right. `UserByValidToken` hides the expiry rule in SQL, and then "not found" and "expired" look the same.
 
 ## Config for adapters
 

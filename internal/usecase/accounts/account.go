@@ -10,13 +10,18 @@ import (
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
 )
 
-// AccountStore is the storage Account needs inside a transaction.
+// AccountStore is the storage Account needs inside a transaction. After a method
+// returns an error, the callback of the UnitOfWork must return that error.
 type AccountStore interface {
 	// CreateUser returns accounts.ErrEmailTaken when the email is in use.
 	CreateUser(context.Context, *accounts.User) error
-	// UserByToken returns accounts.ErrUserNotFound when no user has the token.
-	UserByToken(context.Context, accounts.Token) (*accounts.User, error)
-	// UpdateUser returns accounts.ErrUserNotFound when the user does not exist.
+	// UserByID returns accounts.ErrUserNotFound when no user has the ID.
+	UserByID(context.Context, accounts.UserID) (*accounts.User, error)
+	// UserByTokenHash returns accounts.ErrUserNotFound when no user has the hash.
+	// An empty hash means that there is no token, so it matches nobody.
+	UserByTokenHash(context.Context, accounts.TokenHash) (*accounts.User, error)
+	// UpdateUser saves a user that was loaded or created in this transaction. It
+	// returns accounts.ErrUserNotFound when the user does not exist.
 	UpdateUser(context.Context, *accounts.User) error
 	// AppendEvents writes events to the outbox.
 	AppendEvents(context.Context, ...accounts.Event) error
@@ -24,7 +29,8 @@ type AccountStore interface {
 
 // UnitOfWork runs fn in one transaction: it commits when fn returns nil and
 // rolls back otherwise. It may roll back and run fn again, so fn must be safe to
-// repeat. fn must only use the store it is given.
+// repeat. fn must only use the store it is given, and must return any error that
+// the store returns.
 type UnitOfWork func(ctx context.Context, fn func(context.Context, AccountStore) error) error
 
 // UserView is a read model. It carries only what readers may see.
@@ -47,6 +53,12 @@ type UserLister interface {
 	// is empty. It returns accounts.ErrCursorUnknown when no user has that ID.
 	// limit must be at least 1.
 	ListUsers(ctx context.Context, after accounts.UserID, limit int) (UserPage, error)
+}
+
+// Issued is a new token and the address it must be sent to.
+type Issued struct {
+	Email accounts.Email
+	Token accounts.Token
 }
 
 // Account groups the use cases around registering and confirming a user.
@@ -77,7 +89,7 @@ func NewAccount(inTx UnitOfWork, users UserLister, opts ...Option) *Account {
 // transaction.
 func (a *Account) Register(ctx context.Context, name string, email accounts.Email) (accounts.UserID, error) {
 	id := accounts.UserID(rand.Text())
-	user, err := accounts.NewUser(id, name, email, accounts.Token(rand.Text()), a.now())
+	user, err := accounts.NewUser(id, name, email)
 	if err != nil {
 		return "", err
 	}
@@ -96,15 +108,37 @@ func (a *Account) Register(ctx context.Context, name string, email accounts.Emai
 	return id, nil
 }
 
+// IssueToken creates a confirmation token for a user, which replaces any earlier
+// one. Only its hash is stored, so this is the only time the raw value is
+// available. It returns accounts.ErrAlreadyConfirmed or accounts.ErrUserNotFound.
+func (a *Account) IssueToken(ctx context.Context, id accounts.UserID) (Issued, error) {
+	token := accounts.Token(rand.Text()) // At least 128 random bits.
+	var email accounts.Email
+	err := a.inTx(ctx, func(ctx context.Context, store AccountStore) error {
+		user, err := store.UserByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := user.IssueToken(accounts.HashToken(token), a.now()); err != nil {
+			return err
+		}
+		email = user.State().Email
+		return store.UpdateUser(ctx, user)
+	})
+	if err != nil {
+		return Issued{}, err
+	}
+	return Issued{Email: email, Token: token}, nil
+}
+
 // ConfirmEmail confirms the user that owns token.
 func (a *Account) ConfirmEmail(ctx context.Context, token accounts.Token) error {
-	// A confirmed user is stored with an empty token, so never look one up.
 	if token == "" {
 		return accounts.ErrTokenRequired
 	}
 
 	return a.inTx(ctx, func(ctx context.Context, store AccountStore) error {
-		user, err := store.UserByToken(ctx, token)
+		user, err := store.UserByTokenHash(ctx, accounts.HashToken(token))
 		if err != nil {
 			return err
 		}

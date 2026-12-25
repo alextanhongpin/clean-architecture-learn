@@ -5,9 +5,11 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/notifications"
 	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
 )
 
@@ -39,15 +41,19 @@ func TestRelayRetriesFailedEvent(t *testing.T) {
 	}
 
 	boom := errors.New("boom")
-	var got []accounts.UserID
+	type delivery struct {
+		id   notifications.EventID
+		user accounts.UserID
+	}
+	var got []delivery
 	fail := true
-	handle := func(_ context.Context, e accounts.Event) error {
-		id := e.(accounts.EmailConfirmed).UserID
-		if id == "2" && fail {
+	handle := func(_ context.Context, id notifications.EventID, e accounts.Event) error {
+		user := e.(accounts.EmailConfirmed).UserID
+		got = append(got, delivery{id, user})
+		if user == "2" && fail {
 			fail = false
 			return boom
 		}
-		got = append(got, id)
 		return nil
 	}
 	if err := db.Relay(t.Context(), handle); !errors.Is(err, boom) {
@@ -56,8 +62,106 @@ func TestRelayRetriesFailedEvent(t *testing.T) {
 	if err := db.Relay(t.Context(), handle); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0] != "1" || got[1] != "2" {
-		t.Errorf("delivered %v, want [1 2]", got)
+	// The failed event keeps its ID.
+	if want := []delivery{{1, "1"}, {2, "2"}, {2, "2"}}; !slices.Equal(got, want) {
+		t.Errorf("delivered %v, want %v", got, want)
+	}
+}
+
+func TestEventIDsAreNotReused(t *testing.T) {
+	db := new(memory.DB)
+	var got []notifications.EventID
+	for range 3 {
+		err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) error {
+			return tx.AppendEvents(ctx, accounts.EmailConfirmed{UserID: "1"})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Empty the outbox each time.
+		err = db.Relay(t.Context(), func(_ context.Context, id notifications.EventID, _ accounts.Event) error {
+			got = append(got, id)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []notifications.EventID{1, 2, 3}; !slices.Equal(got, want) {
+		t.Errorf("event IDs %v, want %v", got, want)
+	}
+}
+
+func TestFindUser(t *testing.T) {
+	db := new(memory.DB)
+	hash := accounts.HashToken("secret")
+	createUsers(t, db,
+		accounts.UserState{ID: "1", Name: "Ann"}, // No token yet.
+		accounts.UserState{ID: "2", Name: "Bob", TokenHash: hash},
+		accounts.UserState{ID: "3", Name: "Cat", TokenHash: accounts.HashToken("other")},
+	)
+	byID := func(id accounts.UserID) func(context.Context, *memory.Tx) (*accounts.User, error) {
+		return func(ctx context.Context, tx *memory.Tx) (*accounts.User, error) { return tx.UserByID(ctx, id) }
+	}
+	byHash := func(hash accounts.TokenHash) func(context.Context, *memory.Tx) (*accounts.User, error) {
+		return func(ctx context.Context, tx *memory.Tx) (*accounts.User, error) { return tx.UserByTokenHash(ctx, hash) }
+	}
+	tests := map[string]struct {
+		find func(context.Context, *memory.Tx) (*accounts.User, error)
+		want accounts.UserID // Empty when nobody is found.
+	}{
+		"by ID":           {byID("2"), "2"},
+		"by unknown ID":   {byID("4"), ""},
+		"by hash":         {byHash(hash), "2"},
+		"by unknown hash": {byHash(accounts.HashToken("unknown")), ""},
+		"by empty hash":   {byHash(""), ""},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var got *accounts.User
+			err := db.InTx(t.Context(), func(ctx context.Context, tx *memory.Tx) (err error) {
+				got, err = tt.find(ctx, tx)
+				return err
+			})
+			if tt.want == "" {
+				if !errors.Is(err, accounts.ErrUserNotFound) {
+					t.Errorf("got %v, %v, want %v", got, err, accounts.ErrUserNotFound)
+				}
+				return
+			}
+			if err != nil || got.State().ID != tt.want {
+				t.Errorf("got %v, %v, want user %s", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestNotificationsKeepFirstResult(t *testing.T) {
+	db := new(memory.DB)
+	first := notifications.Notification{EventID: 1, Result: notifications.Sent, RecordedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	if err := db.SaveNotification(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveNotification(t.Context(), notifications.Notification{EventID: 1, Result: notifications.Rejected}); err == nil {
+		t.Error("SaveNotification() accepted a second result for one event")
+	}
+	if got, found, err := db.FindNotification(t.Context(), 1); err != nil || !found || got != first {
+		t.Errorf("FindNotification(1) = %+v, %t, %v, want %+v", got, found, err, first)
+	}
+	if got, found, err := db.FindNotification(t.Context(), 2); err != nil || found {
+		t.Errorf("FindNotification(2) = %+v, %t, %v, want nothing", got, found, err)
+	}
+}
+
+func TestNotificationsStopWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	db := new(memory.DB)
+	if err := db.SaveNotification(ctx, notifications.Notification{EventID: 1}); !errors.Is(err, context.Canceled) {
+		t.Errorf("SaveNotification() = %v, want %v", err, context.Canceled)
+	}
+	if _, _, err := db.FindNotification(ctx, 1); !errors.Is(err, context.Canceled) {
+		t.Errorf("FindNotification() = %v, want %v", err, context.Canceled)
 	}
 }
 

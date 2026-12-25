@@ -12,13 +12,13 @@ Skip them for plain CRUD. Admin APIs and bulk edits map closely to the database 
 
 | Layer | Package | Does | May import |
 | --- | --- | --- | --- |
-| Domain | `internal/domain/*`, and `internal/domain` for the error kinds | Business rules, entities, value objects, domain errors and events | `domain` |
+| Domain | `internal/domain/*`, and `internal/domain` for the error kinds and `Secret` | Business rules, entities, value objects, domain errors and events | `domain` |
 | Use case | `internal/usecase/*` | Runs one operation from start to end, owns the transaction, declares the interfaces it needs | The domain layer |
 | Adapter | `internal/adapter/*` | Implements those interfaces for a database, API, cache or queue | The domain and use case layers, its driver or client |
 | Controller | `internal/controller` | HTTP: parse, validate, authorize, call a use case, render | The domain and use case layers |
 | Composition root | `cmd/*` | Builds the adapters and connects every layer | Everything |
 
-Every layer may also import the standard library. Inside the domain and use case layers, `*` is a feature, and features do not import each other. There is one feature today, accounts. Its domain and use case packages are both named `accounts`, so code that imports both calls the use case one `accountsuc`.
+Every layer may also import the standard library. Inside the domain and use case layers, `*` is a feature, and features do not import each other. There are two: accounts and notifications. The domain and use case packages of a feature have the same name, so code that imports both calls the use case one `accountsuc` or `notificationsuc`.
 
 Packages with no business meaning sit outside the layers and import none of them. Examples are `internal/sync/once` and helpers for sets, date ranges or string case. Put them under `internal/types` or `internal/sync`; see the [naming rules](golang-library-patterns.md#package-naming-conventions).
 
@@ -36,7 +36,7 @@ Other names you may meet for the same things:
 | An in-memory adapter instead of a database, so its tests have no real database either | It takes the place of a Postgres adapter: it maps rows to domain types and failures to domain errors, with no dependencies |
 | The adapter checks that an email is unique before it inserts | Transactions run one at a time under a lock, so nothing can insert in between |
 | A duplicate user ID is a plain error, so the API answers 500 | It is a bug in the caller, not a business rule |
-| Mail is a function in `cmd/server`, with no interface or adapter | `sendMail` stands in for a mail adapter by printing to stdout |
+| Mail is printed to stdout, with the raw token | `adapter/mail` takes the place of a mail provider. It rejects addresses that end in `@invalid.example`, so that you can try that path |
 
 ## Claims and their evidence
 
@@ -44,14 +44,25 @@ These docs make claims about how the design behaves with a real database, with s
 
 | # | Claim | Where it is made | Result |
 | --- | --- | --- | --- |
-| C1 | A storage adapter can be replaced without changing the domain or the use cases | [ADR 054](adr/ADR-054-consumer-interfaces.md), [ADR 059](adr/ADR-059-storage-adapter.md) | Untested: there has only ever been one adapter |
+| C1 | A storage adapter can be replaced without changing the domain or the use cases | [ADR 054](adr/ADR-054-consumer-interfaces.md), [ADR 059](adr/ADR-059-storage-adapter.md) | Untested: there has only ever been one storage adapter |
 | C2 | A use case can own a transaction without knowing how it works, and the transaction can safely run again | [ADR 058](adr/ADR-058-use-cases.md), [Use cases](usecase.md#transactions) | Untested: a test only simulates the retry |
 | C3 | The database decides uniqueness, and the adapter translates the violation | [ADR 059](adr/ADR-059-storage-adapter.md), [Repositories](repository.md#uniqueness) | Untested: the in-memory adapter checks first and inserts second |
 | C4 | A lock or a condition prevents lost updates when a rule depends on the current value | [Repositories](repository.md#writes) | Untested: two transactions never overlap |
 | C5 | No event is lost if the outbox is as durable as the data | [ADR 062](adr/ADR-062-outbox.md) | Untested: stopping the process loses both |
-| C6 | Handlers cope with an event that is delivered twice | [ADR 062](adr/ADR-062-outbox.md), [Use cases](usecase.md#events-and-the-outbox) | Untested: the only handler prints a line and remembers nothing |
+| C6 | Handlers cope with an event that is delivered twice | [ADR 062](adr/ADR-062-outbox.md), [Use cases](usecase.md#events-and-the-outbox) | Holds, [except in four cases](#when-a-second-mail-is-sent). `TestRedeliverySendsOneMail` in `usecase/notifications` and `TestTokenWorksAfterRedelivery` in `cmd/server` deliver one event twice |
 | C7 | Reads sort, filter and page in the query | [ADR 060](adr/ADR-060-read-models.md), [Repositories](repository.md#reads) | Untested: the list has pages, but the in-memory adapter has no query. It copies every user and sorts them in Go. Nothing filters |
-| C8 | Features do not import each other. They share events, or are connected in `cmd/` | [Packages](#packages-by-layer-or-by-feature) | Untested: there is only one feature |
+| C8 | Features do not import each other. They share events, or are connected in `cmd/` | [Packages](#packages-by-layer-or-by-feature) | Holds for imports: `TestDependencyRule` and `TestForbidden` in `internal`. Notifications still calls Accounts once at run time, through `cmd/`, and no test can see that. The rule in [Use cases](usecase.md#responsibilities) is corrected |
+
+### When a second mail is sent
+
+Sending each mail exactly once is not possible with an outside mail system. An event that is delivered twice sends a second mail when:
+
+- the process stops after the mail is sent and before that is recorded
+- the mail is sent, but recording it fails
+- the mail system accepts the mail, but its answer is late or lost
+- the relay loses its database connection during a send, and another server process delivers the same event
+
+Only the token in the newest mail works. `TestSecondMailWhenResultIsLost` in `usecase/notifications` covers the first three cases. The last one is untested, and cannot happen with the in-memory adapter.
 
 ## Go features that carry the design
 
@@ -61,10 +72,10 @@ These docs make claims about how the design behaves with a real database, with s
 | `internal/` | Documentation that says "do not import this" | `internal/` |
 | Implicit interfaces, declared by the consumer | A shared `ports` package | `accountsuc.AccountStore`, `controller.Accounts` |
 | Compile-time assertion, `var _ Port = (*Impl)(nil)` | An `implements` keyword | `adapter/memory` |
-| Function types | Factories, and one-method interfaces whose implementation is a closure | `accountsuc.UnitOfWork`, `WithClock` |
+| Function types | Factories, and one-method interfaces whose implementation is a closure | `accountsuc.UnitOfWork`, `notificationsuc.IssueFunc`, `WithClock` |
 | Unexported fields plus a state struct | Setters per field, builders, 80-argument constructors | `accounts.User`, `accounts.UserState` |
 | Defined types | Primitive obsession | `accounts.UserID`, `accounts.Email` |
-| `fmt.Formatter`, `slog.LogValuer`, `encoding.TextMarshaler` | Remembering to redact secrets | `accounts.Token` |
+| `fmt.Formatter`, `slog.LogValuer`, `encoding.TextMarshaler` | Remembering to redact secrets | `domain.Secret` |
 | Interface with an unexported method | Enums or class hierarchies for a closed set | `accounts.Event` |
 | Error wrapping, `errors.Is`, `errors.Join` | Error codes and custom aggregate errors | `domain/errors.go`, `accounts.NewUser` |
 | `iter.Seq2` | Loading a whole table into a slice, or leaking `*sql.Rows` | Not in the example, which [reads lists in pages](repository.md#reads). It suits a full export |
@@ -85,11 +96,11 @@ This example keeps the layers at the top and splits the domain and the use cases
 
 ```
 internal/
-  domain/      error kinds, shared by all features
-    accounts/
+  domain/      error kinds and Secret, shared by all features
+    accounts/  notifications/
   usecase/
-    accounts/
-  adapter/     memory/
+    accounts/  notifications/
+  adapter/     memory/  mail/
   controller/
 ```
 
@@ -105,7 +116,7 @@ internal/
 
 A feature completes the sentence "I want to…". Keeping its code in one package means fewer type conversions and smaller diffs. The price is that the compiler no longer keeps its layers apart, so split a feature into sub-packages once its rules are complex.
 
-Features should not import each other. Let one publish an event that the other handles, or connect them in `cmd/`.
+Features should not import each other. Let one publish an event that the other handles, or connect them in `cmd/`. The example does both: `cmd/server` passes the `UserRegistered` event to Notifications, together with a function that gets the token from Accounts. [ADR 065](adr/ADR-065-events-between-features.md) says why.
 
 Name a package after what it provides. If it converts between two things, name the conversion: `html2md`, not a `ToMarkdown` function in `html`.
 

@@ -2,7 +2,7 @@
 
 A small, runnable example of clean architecture and domain-driven design, with the notes behind it. It uses Go's own features (packages, implicit interfaces, function types, generics) instead of a framework, and has no dependencies.
 
-The example registers a user and confirms their email address within five minutes.
+The example has two features. Accounts registers a user and confirms their email address within five minutes. Notifications sends the mail with the confirmation token.
 
 ## Run it
 
@@ -23,6 +23,8 @@ curl localhost:8080/users
 
 The list comes in pages of 50. Set `limit` (1 to 100) to change that. If `next` is not empty, pass it back to get the next page: `curl 'localhost:8080/users?limit=10&cursor=<next>'`.
 
+Mail is printed to stdout. An address that ends in `@invalid.example` is rejected and gets none.
+
 Data is kept in memory and is lost when the server stops. There is no authentication.
 
 ## Read the code
@@ -35,6 +37,12 @@ Follow one request from the inside out:
 4. [`internal/controller/http.go`](internal/controller/http.go): HTTP in and out
 5. [`cmd/server/main.go`](cmd/server/main.go): connects everything
 
+Then follow the event that registering leaves behind:
+
+1. [`cmd/server/main.go`](cmd/server/main.go): `connect` passes it from one feature to the other
+2. [`internal/usecase/notifications/notification.go`](internal/usecase/notifications/notification.go): sends one mail, even if the event arrives twice
+3. [`internal/adapter/mail/mail.go`](internal/adapter/mail/mail.go): takes the place of a mail provider
+
 ## Subdirectories & System Boundaries
 
 Each code directory has a README that lists its interface, invariants and side effects.
@@ -44,13 +52,14 @@ Each code directory has a README that lists its interface, invariants and side e
 
 ### Global invariants
 
-- Imports point inwards, towards the domain. `[internal/dependency_test.go:TestDependencyRule]`
+- Imports point inwards, towards the domain, and features do not import each other. `[internal/dependency_test.go:TestDependencyRule]`
 - A user change and its events are saved in one transaction. `[internal/usecase/accounts/account.go:UnitOfWork]`
 - Events are delivered at least once while the process runs, so handlers must be idempotent. `[internal/adapter/memory/memory.go:DB.Relay]`
+- Only the hash of a confirmation token is stored, and the raw token is never logged. `[internal/domain/accounts/value.go:HashToken]` `[internal/domain/secret.go:Secret]`
 
 ### Global side effects
 
-- Listens on `ADDR`, writes logs to stderr and prints confirmation tokens to stdout. `[cmd/server/main.go:run]` `[cmd/server/main.go:sendMail]`
+- Listens on `ADDR`, writes logs to stderr and prints confirmation tokens to stdout. `[cmd/server/main.go:run]` `[internal/adapter/mail/mail.go:Mailer.SendConfirmation]`
 
 ## Read the notes
 

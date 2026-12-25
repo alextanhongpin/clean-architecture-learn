@@ -8,7 +8,7 @@ Earlier notes put repository interfaces in the domain. That creates wide interfa
 
 ## Decision
 
-The package that calls a dependency declares the interface, with only the methods it uses. A single-method dependency is a function type when `cmd/` supplies a closure (`UnitOfWork`), and an interface when an adapter already has the method (`UserLister`). Adapters assert that they satisfy it with `var _ Port = (*Impl)(nil)`.
+The package that calls a dependency declares the interface, with only the methods it uses. A single-method dependency is a function type when `cmd/` supplies a closure (`UnitOfWork`, `IssueFunc`), and an interface when an adapter already has the method (`UserLister`). Adapters assert that they satisfy it with `var _ Port = (*Impl)(nil)`.
 
 ## Consequences
 

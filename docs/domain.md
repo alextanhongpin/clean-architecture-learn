@@ -1,6 +1,6 @@
 # Domain
 
-The domain holds rules that would survive a rewrite in another language with another database. It does no I/O and reads no clock. Code: [`internal/domain/accounts`](../internal/domain/accounts), and [`internal/domain`](../internal/domain) for the error kinds that all features share.
+The domain holds rules that would survive a rewrite in another language with another database. It does no I/O and reads no clock. Code: [`internal/domain/accounts`](../internal/domain/accounts), [`internal/domain/notifications`](../internal/domain/notifications), and [`internal/domain`](../internal/domain) for the error kinds and the `Secret` type that all features share.
 
 ## Where to put a rule
 
@@ -83,11 +83,12 @@ func (e Email) Validate() error { ... }
 
 Go cannot make an invalid value impossible: `var e Email` and `Email("junk")` always compile, and wrapping the string in a struct does not stop the zero value. So:
 
-- Use a defined type with value receivers. It works with `==`, map keys, JSON and SQL without extra code. A secret is the exception: `accounts.Token` refuses to be marshalled, so an adapter copies it with `string(t)`.
+- Use a defined type with value receivers. It works with `==`, map keys, JSON and SQL without extra code. A secret is the exception: `domain.Secret` refuses to be marshalled, so an adapter that needs the raw value copies it with `string(s)`.
 - Add a `Validate` method when the value has a format to check, as `Email` does. The entity that owns the value calls it, so rules are checked in one place.
-- `UserID` and `Token` have no `Validate`, because the use case generates them. `NewUser` only checks that the token is not empty.
+- `UserID` and `Token` have no `Validate`, because the use case generates them.
 - Use a struct with unexported fields when a value has several parts, such as `Money`, or must not be built elsewhere.
-- Redact secrets in the type itself, as `accounts.Token` does. A struct that keeps one in an unexported field needs its own `Format`, as `accounts.User` has, because `fmt` cannot call methods on unexported fields.
+- Redact secrets in the type itself, as `domain.Secret` does. `accounts.Token` is an alias for it, so a token can cross to another feature. A struct that keeps a secret in an unexported field needs its own `Format`, because `fmt` cannot call methods on unexported fields. `accounts.User` has one to keep names and emails out of logs.
+- Do not store a secret that you only need to compare. `User` keeps a `TokenHash`, the SHA-256 of its token. A plain hash is enough because the token is random and long. A password needs a slow hash instead.
 
 Group fields that change together into one value object. This is also a good first step for a table that has grown too wide.
 

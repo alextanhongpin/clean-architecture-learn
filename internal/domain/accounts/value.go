@@ -1,12 +1,15 @@
 package accounts
 
 import (
-	"errors"
-	"fmt"
-	"io"
-	"log/slog"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/mail"
+
+	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
 )
+
+// maxEmailBytes is the longest address that mail systems accept.
+const maxEmailBytes = 254
 
 // UserID is a defined type so that it cannot be swapped with another string
 // argument by accident.
@@ -16,8 +19,12 @@ type UserID string
 // the type exposes Validate and the entity that owns it calls Validate.
 type Email string
 
-// Validate reports ErrEmailFormat unless e is a bare address.
+// Validate reports ErrEmailFormat unless e is a bare address of at most
+// maxEmailBytes.
 func (e Email) Validate() error {
+	if len(e) > maxEmailBytes {
+		return ErrEmailFormat
+	}
 	addr, err := mail.ParseAddress(string(e))
 	if err != nil || addr.Address != string(e) {
 		return ErrEmailFormat
@@ -25,25 +32,17 @@ func (e Email) Validate() error {
 	return nil
 }
 
-// Token is a secret that proves ownership of an email address. It redacts
-// itself when printed or logged, and refuses to be marshalled. Convert with
-// string(t) to get the raw value.
-type Token string
+// Token is a secret that proves ownership of an email address. It is an alias,
+// so that the value can cross to another feature without a conversion.
+type Token = domain.Secret
 
-const redacted = "[REDACTED]"
+// TokenHash is the hex SHA-256 of a Token, and the only form that is stored. It
+// is empty when there is no token.
+type TokenHash string
 
-func (Token) String() string { return redacted }
-
-// Format implements fmt.Formatter. It covers every verb; String is ignored by
-// some, such as %#v and %d.
-func (Token) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted) }
-
-// LogValue implements slog.LogValuer.
-func (Token) LogValue() slog.Value { return slog.StringValue(redacted) }
-
-// MarshalText makes encoding/json fail. Writing the raw value would leak it,
-// and writing a redacted one would silently store a useless token. Adapters
-// that need the raw value copy it into their own type with string(t).
-func (Token) MarshalText() ([]byte, error) {
-	return nil, errors.New("domain: refusing to marshal a Token")
+// HashToken returns the hash of token. A plain hash is enough only because a
+// token is random and has at least 128 bits, so nobody can guess it.
+func HashToken(token Token) TokenHash {
+	sum := sha256.Sum256([]byte(token))
+	return TokenHash(hex.EncodeToString(sum[:]))
 }

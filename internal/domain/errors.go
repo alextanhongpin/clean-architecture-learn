@@ -1,5 +1,5 @@
 // Package domain holds what every feature's business rules share: the error
-// kinds. The rules themselves are in one sub-package per feature.
+// kinds and Secret. The rules themselves are in one sub-package per feature.
 package domain
 
 import "errors"

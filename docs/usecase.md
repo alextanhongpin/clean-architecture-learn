@@ -1,15 +1,15 @@
 # Use cases
 
-A use case runs one user goal from start to end. It loads, asks the domain, and saves. Code: [`internal/usecase/accounts`](../internal/usecase/accounts).
+A use case runs one user goal from start to end. It loads, asks the domain, and saves. Code: [`internal/usecase/accounts`](../internal/usecase/accounts) and [`internal/usecase/notifications`](../internal/usecase/notifications).
 
 ```go
 func (a *Account) ConfirmEmail(ctx context.Context, token accounts.Token) error {
-	if token == "" { // confirmed users are stored with an empty token
+	if token == "" {
 		return accounts.ErrTokenRequired
 	}
 
 	return a.inTx(ctx, func(ctx context.Context, store AccountStore) error {
-		user, err := store.UserByToken(ctx, token)      // load
+		user, err := store.UserByTokenHash(ctx, accounts.HashToken(token)) // load
 		if err != nil {
 			return err
 		}
@@ -30,9 +30,11 @@ It owns the order of steps, the transaction, and calls to storage and other syst
 
 It does not hold business rules, parse requests, choose status codes or run SQL. Signs that a rule has leaked in: branches on entity state, or one use case calling another. Move the rule to the domain, or use an event.
 
+There is one exception. A use case may call another feature through a function type that it declares itself and `cmd/` supplies, when an event cannot do the job. Notifications gets the confirmation token this way, through `IssueFunc`: an event would have to store the raw token. See [ADR 065](adr/ADR-065-events-between-features.md).
+
 ## Grouping
 
-Group related operations in one struct: `Account` has `Register`, `ConfirmEmail` and `ListUsers`. One struct per operation is noise, and a `UserUsecase` that does everything is the opposite problem. Split a struct when its methods stop sharing dependencies.
+Group related operations in one struct: `Account` has `Register`, `IssueToken`, `ConfirmEmail` and `ListUsers`. One struct per operation is noise, and a `UserUsecase` that does everything is the opposite problem. Split a struct when its methods stop sharing dependencies.
 
 ## Interfaces belong here
 
@@ -50,8 +52,8 @@ One storage struct can satisfy many such interfaces, so tests only fake what a u
 
 For a dependency with a single method, choose by what `cmd/` passes in:
 
-- A closure: use a function type, such as `UnitOfWork`.
-- An adapter that already has the method: use an interface, such as `UserLister`. The adapter is passed as it is and can assert that it fits.
+- A closure: use a function type, such as `UnitOfWork` or `IssueFunc`.
+- An adapter that already has the method: use an interface, such as `UserLister` or `Mailer`. The adapter is passed as it is and can assert that it fits.
 
 ## Transactions
 
@@ -76,7 +78,16 @@ Sending an email inside the transaction can send it for a user that is then roll
 2. The use case appends it to an outbox in the same transaction.
 3. A relay reads the outbox, delivers each event, and then removes it.
 
-Delivery is *at least once*, so handlers must be safe to repeat. A repeated event makes `sendMail` print the same token again, which does no harm.
+Delivery is *at least once*, so handlers must be safe to repeat. Notifications does this by storing a result for each event ID:
+
+1. Look for a result. If there is one, stop.
+2. Ask for a token. This stores its hash, which replaces any earlier one.
+3. Send the mail.
+4. Store the result: `sent`, or `rejected` if the address can never receive mail.
+
+The lookup must come first. Otherwise a repeated event would replace the hash, and the token already in the user's inbox would stop working. If the process stops between steps 3 and 4, the user gets [a second mail](architecture.md#when-a-second-mail-is-sent).
+
+A temporary failure stores nothing, so the relay tries again a second later. Until it succeeds, all later events wait. Give each delivery a time limit, as `cmd/server` does, so that a call that hangs does not stop the relay forever.
 
 This holds only if the outbox is stored as durably as the data. The example keeps both in memory, so stopping the server loses undelivered events along with the users.
 
@@ -100,7 +111,7 @@ Use this for bulk changes, fields without rules such as remarks, and most admin 
 
 ## Third-party services
 
-The use case declares what it needs in domain terms, and an adapter translates. Give a payment provider its own interface rather than hiding it in the repository. If the provider's model is very different from yours, the adapter is also your anti-corruption layer. The example [skips this for mail](architecture.md#what-the-example-simplifies).
+The use case declares what it needs in domain terms, and an adapter translates. Give a payment provider its own interface rather than hiding it in the repository. If the provider's model is very different from yours, the adapter is also your anti-corruption layer. In the example, Notifications declares `Mailer`, and [`adapter/mail`](../internal/adapter/mail) implements it by [printing](architecture.md#what-the-example-simplifies). The adapter also decides which failures are permanent, and reports those as `notifications.ErrRejected`.
 
 ## From a feature to code
 
