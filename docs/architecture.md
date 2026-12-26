@@ -33,7 +33,8 @@ Other names you may meet for the same things:
 | Simplification | Why |
 | --- | --- |
 | No authentication or authorization | The server is meant for localhost only. [ADR 063](adr/ADR-063-authorization.md) says where the checks belong |
-| The server keeps its data in memory | There is a Postgres adapter, `adapter/postgres`, but only tests use it so far. Both adapters pass the same tests |
+| Without `DATABASE_URL`, the server keeps its data in memory | You can run it without a database. All data is then lost when the process stops, and the server logs a warning. [Set the variable](operations.md#configuration) to use Postgres |
+| The server creates missing tables, but never changes one | Changing a table or a stored event means creating the example database again. A production system needs migrations |
 | The in-memory adapter checks that an email is unique before it inserts | Transactions run one at a time under a lock, so nothing can insert in between |
 | A duplicate user ID is a plain error, so the API answers 500 | It is a bug in the caller, not a business rule |
 | Mail is printed to stdout, with the raw token | `adapter/mail` takes the place of a mail provider. It rejects addresses that end in `@invalid.example`, so that you can try that path |
@@ -48,7 +49,7 @@ These docs make claims about how the design behaves with a real database, with s
 | C2 | A use case can own a transaction without knowing how it works, and the transaction can safely run again | [ADR 058](adr/ADR-058-use-cases.md), [Use cases](usecase.md#transactions) | Holds. In `TestInTxRunsAgainOnVersionConflict` in `adapter/postgres`, two real transactions overlap. The callback runs twice and leaves one change and one event. `TestInTxGivesUp` shows that five conflicts in a row store nothing |
 | C3 | The database decides uniqueness, and the adapter translates the violation | [ADR 059](adr/ADR-059-storage-adapter.md), [Repositories](repository.md#uniqueness) | Holds with Postgres. In `TestConcurrentRegisterSameEmail` in `adapter/postgres`, 20 requests register one email: one succeeds and 19 get `ErrEmailTaken`. The in-memory adapter still checks first and inserts second |
 | C4 | A lock or a condition prevents lost updates when a rule depends on the current value | [Repositories](repository.md#writes) | A condition holds: the [version check](adr/ADR-066-version-check.md), tested by `TestConcurrentConfirmSameToken` in `adapter/postgres`. A lock is untested, because no use case needs one |
-| C5 | No event is lost if the outbox is as durable as the data | [ADR 062](adr/ADR-062-outbox.md) | Untested: stopping the process loses both |
+| C5 | No event is lost if the outbox is as durable as the data | [ADR 062](adr/ADR-062-outbox.md) | Holds with Postgres when the server process is killed. In `TestEventSurvivesKill` in `cmd/server`, a user registers and the server is killed with SIGKILL before the event is delivered. After a restart the mail arrives, and its token works. Not in memory, where stopping the process loses both. Untested: a kill during a delivery, and a crash of Postgres or its machine |
 | C6 | Handlers cope with an event that is delivered twice | [ADR 062](adr/ADR-062-outbox.md), [Use cases](usecase.md#events-and-the-outbox) | Holds, [except in four cases](#when-a-second-mail-is-sent). `TestRedeliverySendsOneMail` in `usecase/notifications` and `TestTokenWorksAfterRedelivery` in `cmd/server` deliver one event twice |
 | C7 | Reads sort, filter and page in the query | [ADR 060](adr/ADR-060-read-models.md), [Repositories](repository.md#reads) | Sorting and paging in the query hold. In `TestPagesAreComplete` in `adapter/postgres`, pages of 100 return each of 10,000 users exactly once while others register. Streaming was dropped by choice for lists served in pages, not disproved, and ADR 060 is corrected. Filtering is untested, because nothing needs a filter |
 | C8 | Features do not import each other. They share events, or are connected in `cmd/` | [Packages](#packages-by-layer-or-by-feature) | Holds for imports: `TestDependencyRule` and `TestForbidden` in `internal`. Notifications still calls Accounts once at run time, through `cmd/`, and no test can see that. The rule in [Use cases](usecase.md#responsibilities) is corrected |
@@ -88,7 +89,7 @@ Generics and iterators have a cost for the reader. Use them when they remove rep
 
 ### Function types are invariant
 
-`memory.DB.InTx` takes `func(context.Context, *memory.Tx) error`. The use case needs `func(context.Context, AccountStore) error`. Go does not convert between them, even though `*Tx` implements `AccountStore`. A small closure in `cmd/server/main.go` bridges the two, so neither package has to know about the other's type.
+`memory.DB.InTx` takes `func(context.Context, *memory.Tx) error`. The use case needs `func(context.Context, AccountStore) error`. Go does not convert between them, even though `*Tx` implements `AccountStore`. A small closure in `cmd/server/main.go` bridges the two, one for each storage adapter, so neither package has to know about the other's type.
 
 ## Packages: by layer or by feature
 

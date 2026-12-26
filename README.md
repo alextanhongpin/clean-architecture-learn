@@ -9,7 +9,7 @@ The example has two features. Accounts registers a user and confirms their email
 You need Go 1.25 or later.
 
 ```sh
-make run    # listens on localhost:8080; set ADDR to change it
+make run    # listens on localhost:8080, keeps data in memory
 make test   # skips the tests that need Postgres
 make test-postgres   # runs all tests, with Postgres in Docker
 ```
@@ -26,7 +26,15 @@ The list comes in pages of 50. Set `limit` (1 to 100) to change that. If `next` 
 
 Mail is printed to stdout. An address that ends in `@invalid.example` is rejected and gets none.
 
-The server keeps data in memory, so it is lost when the server stops. There is also a Postgres adapter, but the server does not use it yet. There is no authentication.
+Without a database, all data is lost when the server stops. To keep it, use Postgres. `make db` starts one in Docker and prints the `DATABASE_URL` to set:
+
+```sh
+make db     # in a second terminal; Ctrl+C removes the database and its data
+export DATABASE_URL='<the URL it printed>'
+make run    # creates missing tables
+```
+
+[Configuration](docs/operations.md#configuration) lists the settings. There is no authentication.
 
 ## Read the code
 
@@ -55,13 +63,15 @@ Each code directory has a README that lists its interface, invariants and side e
 
 - Imports point inwards, towards the domain, and features do not import each other. `[internal/dependency_test.go:TestDependencyRule]`
 - A user change and its events are saved in one transaction. `[internal/usecase/accounts/account.go:UnitOfWork]`
-- Events are delivered at least once while the process runs, so handlers must be idempotent. `[internal/adapter/memory/memory.go:DB.Relay]`
+- Events are delivered at least once, so handlers must be idempotent. With Postgres, undelivered events survive a restart. In memory, they are lost with the rest of the data. `[internal/adapter/postgres/outbox.go:DB.Relay]` `[internal/adapter/memory/memory.go:DB.Relay]`
+- If `DATABASE_URL` is set, the server uses that database or does not start. It never falls back to memory. `[cmd/server/main.go:openStorage]`
 - Both storage adapters pass the same tests, and only the Postgres adapter imports the driver. `[internal/adapter/storagetest/storagetest.go:Run]` `[internal/dependency_test.go:allowed]`
 - Only the hash of a confirmation token is stored, and the raw token is never logged. `[internal/domain/accounts/value.go:HashToken]` `[internal/domain/secret.go:Secret]`
 
 ### Global side effects
 
 - Listens on `ADDR`, writes logs to stderr and prints confirmation tokens to stdout. `[cmd/server/main.go:run]` `[internal/adapter/mail/mail.go:Mailer.SendConfirmation]`
+- With `DATABASE_URL`, creates missing tables and stores names and email addresses in the database. `[internal/adapter/postgres/postgres.go:Open]`
 
 ## Read the notes
 

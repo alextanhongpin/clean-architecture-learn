@@ -91,7 +91,7 @@ The lookup must come first. Otherwise a repeated event would replace the hash, a
 
 A temporary failure stores nothing, so the relay tries again a second later. Until it succeeds, all later events wait. Give each delivery a time limit, as `cmd/server` does, so that a call that hangs does not stop the relay forever.
 
-This holds only if the outbox is stored as durably as the data. The server keeps both in memory, so stopping the server loses undelivered events along with the users.
+No event is lost only if the outbox is stored as durably as the data. With Postgres, both are tables in one database, so an event that was not delivered when the server was killed is delivered after a restart. In memory, stopping the server loses undelivered events along with the users.
 
 ## Inputs and outputs
 

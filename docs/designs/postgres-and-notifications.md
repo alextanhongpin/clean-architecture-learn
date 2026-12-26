@@ -1,7 +1,7 @@
 # Test the architecture claims with Postgres and a second feature
 
 *   **Author:** alextanhongpin
-*   **Status:** Proposed
+*   **Status:** Implemented
 *   **Date:** 2026-12-25
 
 --------------------------------------------------------------------------------

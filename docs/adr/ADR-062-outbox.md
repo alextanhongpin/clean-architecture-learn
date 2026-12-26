@@ -12,6 +12,6 @@ Aggregates record events, which form a closed set through an unexported interfac
 
 ## Consequences
 
-No event is lost or invented, provided the outbox is as durable as the data. The in-memory adapter loses both when the process stops. Handlers run at least once and must be idempotent, and there is a delay. [ADR 065](ADR-065-events-between-features.md) says how an event reaches another feature.
+No event is lost or invented, provided the outbox is as durable as the data. With Postgres, an undelivered event survives when the server is killed, which `TestEventSurvivesKill` in `cmd/server` shows. The in-memory adapter loses both when the process stops. Handlers run at least once and must be idempotent, and there is a delay. [ADR 065](ADR-065-events-between-features.md) says how an event reaches another feature.
 
 Details: [Use cases](../usecase.md#events-and-the-outbox)

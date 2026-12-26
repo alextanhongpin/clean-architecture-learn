@@ -1,6 +1,6 @@
 # Repositories and adapters
 
-A repository turns stored data into domain types and back. It is an adapter, not a table wrapper. Code: [`internal/adapter/postgres`](../internal/adapter/postgres), and [`internal/adapter/memory`](../internal/adapter/memory), which needs no database. Both pass the [same tests](testing.md#storage-tests). The server [still uses the in-memory one](architecture.md#what-the-example-simplifies).
+A repository turns stored data into domain types and back. It is an adapter, not a table wrapper. Code: [`internal/adapter/postgres`](../internal/adapter/postgres), and [`internal/adapter/memory`](../internal/adapter/memory), which needs no database. Both pass the [same tests](testing.md#storage-tests). The server uses Postgres when [`DATABASE_URL`](operations.md#configuration) is set, and memory otherwise.
 
 ## Shape
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-The storage adapter for a Postgres database. It serves both features, and implements the storage interfaces declared in [`internal/usecase/accounts`](../../usecase/accounts/README.md) and [`internal/usecase/notifications`](../../usecase/notifications/README.md). It passes the same [tests](../storagetest/README.md) as the [in-memory adapter](../memory/README.md). `cmd/server` does not use it yet. It is the only package that may import `github.com/lib/pq`.
+The storage adapter for a Postgres database. It serves both features, and implements the storage interfaces declared in [`internal/usecase/accounts`](../../usecase/accounts/README.md) and [`internal/usecase/notifications`](../../usecase/notifications/README.md). It passes the same [tests](../storagetest/README.md) as the [in-memory adapter](../memory/README.md). `cmd/server` uses it when `DATABASE_URL` is set. It is the only package that may import `github.com/lib/pq`.
 
 ## Subdirectories & Boundaries
 
@@ -45,8 +45,9 @@ Storage:
 - Names and IDs are compared byte by byte, through `COLLATE "C"`. `[schema.sql:users]`
 - `Open` does not change tables that exist. After a change to the schema or to a stored event, create the database again. `[postgres.go:Open]`
 - Servers that start at the same time create the tables one after the other. `[postgres.go:schemaLock]`
-- An error from `Open` does not repeat the URL, which may contain a password. `[postgres.go:Open]`
-- If the context ends while a statement runs, the driver returns its own error, which does not match `context.Canceled`. `[postgres.go:DB]`
+- An error from `Open` does not repeat the URL, which may contain a password. For a URL that cannot be read, it does not give the cause either, because the driver's message repeats parts of the URL. `[postgres.go:Open]`
+- A new connection gets 5 seconds, unless the URL sets `connect_timeout`. The driver ignores the context while it logs in. `[postgres.go:connectTimeout]`
+- If the context ends while a statement runs, the driver returns its own error, which does not match `context.Canceled`. `Relay` makes such an error match, so that a shutdown can be told apart from a failure. Other methods return it as it is. `[postgres.go:contextError]` `[outbox.go:DB.Relay]`
 
 ## Side Effects
 
