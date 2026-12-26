@@ -17,6 +17,7 @@ import (
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/mail"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/controller"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/notifications"
@@ -24,32 +25,50 @@ import (
 	notificationsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/notifications"
 )
 
-// deliveryTimeout limits one delivery, so that a mail system that hangs does not
-// stop the relay forever.
-const deliveryTimeout = 10 * time.Second
+const (
+	// startTimeout limits how long startup waits for the database.
+	startTimeout = 10 * time.Second
+	// deliveryTimeout limits one delivery, so that a mail system that hangs does
+	// not stop the relay forever.
+	deliveryTimeout = 10 * time.Second
+	// stopTimeout limits how long shutdown waits for requests and the relay.
+	stopTimeout = 10 * time.Second
+)
 
-// handler handles one event from the outbox.
-type handler func(context.Context, notifications.EventID, accounts.Event) error
+// config is what run needs from outside.
+type config struct {
+	addr        string    // localhost:8080 if empty.
+	databaseURL string    // Holds a password, so never log it. Empty means memory.
+	mailOut     io.Writer // Where outgoing mail is printed.
+}
+
+// handler handles one event from the outbox. It is an alias, so that the Relay
+// methods of the adapters fit storage.relay.
+type handler = func(context.Context, notifications.EventID, accounts.Event) error
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(ctx, logger, os.Stdout, os.Getenv("ADDR")); err != nil {
+	cfg := config{addr: os.Getenv("ADDR"), databaseURL: os.Getenv("DATABASE_URL"), mailOut: os.Stdout}
+	if err := run(ctx, logger, cfg); err != nil {
 		logger.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-// run serves the API until ctx ends. It writes outgoing mail to mailOut.
-func run(ctx context.Context, logger *slog.Logger, mailOut io.Writer, addr string) error {
-	if addr == "" {
-		addr = "localhost:8080"
+// run serves the API until ctx ends.
+func run(ctx context.Context, logger *slog.Logger, cfg config) error {
+	if cfg.addr == "" {
+		cfg.addr = "localhost:8080"
 	}
 
-	db := new(memory.DB)
-	account, deliver := connect(db, mail.New(mailOut), logger)
+	store, err := openStorage(ctx, cfg.databaseURL)
+	if err != nil {
+		return err
+	}
+	account, deliver := connect(store, mail.New(cfg.mailOut), logger)
 
 	srv := &http.Server{
 		Handler:           controller.New(account, logger),
@@ -58,37 +77,104 @@ func run(ctx context.Context, logger *slog.Logger, mailOut io.Writer, addr strin
 
 	// Open the port before logging, so that "listening" is true and a taken port
 	// is reported at once.
-	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.addr)
 	if err != nil {
-		return err
+		return errors.Join(err, store.close())
 	}
 	logger.Info("listening", "addr", ln.Addr().String())
+	if cfg.databaseURL == "" {
+		logger.Warn("DATABASE_URL is not set, so all data is lost when the process stops")
+	}
 
-	go relay(ctx, logger, db, deliver)
+	relayCtx, stopRelay := context.WithCancel(ctx)
+	defer stopRelay()
+	relayDone := make(chan struct{})
+	go func() {
+		defer close(relayDone)
+		relay(relayCtx, logger, store.relay, deliver)
+	}()
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 
+	var serveErr error
 	select {
-	case err := <-failed:
-		return err
+	case serveErr = <-failed:
 	case <-ctx.Done():
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+
+	stopRelay()
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	// If one of them does not finish in time, it may still use the database. Leave
+	// it open then: the process is about to end, and that closes it too.
+	if err := srv.Shutdown(stopCtx); err != nil {
+		return errors.Join(serveErr, fmt.Errorf("wait for open requests: %w", err))
+	}
+	select {
+	case <-relayDone:
+	case <-stopCtx.Done():
+		return errors.Join(serveErr, fmt.Errorf("wait for the relay: %w", stopCtx.Err()))
+	}
+	return errors.Join(serveErr, store.close())
 }
 
-// connect builds the features on db. The second result delivers outbox events to
-// the feature that handles them.
-func connect(db *memory.DB, mailer notificationsuc.Mailer, logger *slog.Logger) (*accountsuc.Account, handler) {
-	// Func types are invariant in Go, so this closure turns the adapter's
-	// *memory.Tx into the accountsuc.AccountStore port. The compiler checks it.
-	inTx := func(ctx context.Context, fn func(context.Context, accountsuc.AccountStore) error) error {
-		return db.InTx(ctx, func(ctx context.Context, tx *memory.Tx) error { return fn(ctx, tx) })
+// storage is one storage adapter, as the features and the relay use it.
+type storage struct {
+	inTx          accountsuc.UnitOfWork
+	users         accountsuc.UserLister
+	notifications notificationsuc.Store
+	relay         func(context.Context, handler) error
+	close         func() error
+}
+
+// openStorage uses Postgres if there is a database URL, and memory otherwise. It
+// never falls back to memory when the database cannot be reached.
+func openStorage(ctx context.Context, databaseURL string) (storage, error) {
+	if databaseURL == "" {
+		return memoryStorage(new(memory.DB)), nil
 	}
-	account := accountsuc.NewAccount(inTx, db)
-	notifier := notificationsuc.NewNotifier(db, mailer)
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	db, err := postgres.Open(ctx, databaseURL)
+	if err != nil {
+		return storage{}, err
+	}
+	return postgresStorage(db), nil
+}
+
+// Func types are invariant in Go, so the closures below turn the *Tx of an
+// adapter into the accountsuc.AccountStore port. The compiler checks them.
+
+func memoryStorage(db *memory.DB) storage {
+	return storage{
+		inTx: func(ctx context.Context, fn func(context.Context, accountsuc.AccountStore) error) error {
+			return db.InTx(ctx, func(ctx context.Context, tx *memory.Tx) error { return fn(ctx, tx) })
+		},
+		users:         db,
+		notifications: db,
+		relay:         db.Relay,
+		close:         func() error { return nil },
+	}
+}
+
+func postgresStorage(db *postgres.DB) storage {
+	return storage{
+		inTx: func(ctx context.Context, fn func(context.Context, accountsuc.AccountStore) error) error {
+			return db.InTx(ctx, func(ctx context.Context, tx *postgres.Tx) error { return fn(ctx, tx) })
+		},
+		users:         db,
+		notifications: db,
+		relay:         db.Relay,
+		close:         db.Close,
+	}
+}
+
+// connect builds the features on store. The second result delivers outbox events
+// to the feature that handles them.
+func connect(store storage, mailer notificationsuc.Mailer, logger *slog.Logger) (*accountsuc.Account, handler) {
+	account := accountsuc.NewAccount(store.inTx, store.users)
+	notifier := notificationsuc.NewNotifier(store.notifications, mailer)
 
 	return account, func(ctx context.Context, id notifications.EventID, event accounts.Event) error {
 		ctx, cancel := context.WithTimeout(ctx, deliveryTimeout)
@@ -128,8 +214,9 @@ func issue(account *accountsuc.Account, user accounts.UserID) notificationsuc.Is
 	}
 }
 
-// relay delivers outbox events once a second until ctx ends.
-func relay(ctx context.Context, logger *slog.Logger, db *memory.DB, deliver handler) {
+// relay delivers outbox events once a second until ctx ends. An error is logged,
+// unless it only says that ctx has ended.
+func relay(ctx context.Context, logger *slog.Logger, relayEvents func(context.Context, handler) error, deliver handler) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -137,7 +224,8 @@ func relay(ctx context.Context, logger *slog.Logger, db *memory.DB, deliver hand
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := db.Relay(ctx, deliver); err != nil && !errors.Is(err, context.Canceled) {
+			err := relayEvents(ctx, deliver)
+			if stopped := ctx.Err() != nil && errors.Is(err, context.Canceled); err != nil && !stopped {
 				logger.ErrorContext(ctx, "relay events", "error", err)
 			}
 		}

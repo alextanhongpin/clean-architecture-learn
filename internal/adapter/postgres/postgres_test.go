@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -308,6 +309,62 @@ func TestRelayReleasesLock(t *testing.T) {
 	}
 }
 
+// The driver has its own errors for a statement that was stopped. The server must
+// be able to tell them apart from a failure when it shuts down.
+func TestRelayReportsEndOfContext(t *testing.T) {
+	boom := errors.New("boom")
+	tests := map[string]struct {
+		table     string // The relay waits for this table when its context ends.
+		handleErr error  // What handle returns after the context has ended, if not nil.
+		want      error
+		wantNot   error
+	}{
+		"while the relay reads":    {table: "outbox", want: context.Canceled},
+		"while the handler writes": {table: "notifications", want: context.Canceled},
+		"but the handler failed":   {table: "notifications", handleErr: boom, want: boom, wantNot: context.Canceled},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			db, raw := open(t)
+			appendEvent(t, db)
+			lock, err := raw.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = lock.Rollback() }()
+			if _, err := lock.ExecContext(t.Context(), `LOCK TABLE `+tt.table); err != nil {
+				t.Fatal(err)
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				done <- db.Relay(ctx, func(ctx context.Context, id notifications.EventID, _ accounts.Event) error {
+					err := db.SaveNotification(ctx, notifications.Notification{EventID: id, Result: notifications.Sent, RecordedAt: time.Now()})
+					if tt.handleErr != nil {
+						return tt.handleErr
+					}
+					return err
+				})
+			}()
+			waiting := `SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = '` + tt.table + `'::regclass`
+			for count(t, raw, waiting) == 0 {
+				if ctx.Err() != nil {
+					t.Fatal("the relay never waited for the table")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			cancel()
+
+			err = <-done
+			if !errors.Is(err, tt.want) || (tt.wantNot != nil && errors.Is(err, tt.wantNot)) {
+				t.Errorf("Relay() = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestRelayStopsAtUnknownEvent(t *testing.T) {
 	db, raw := open(t)
 	var id int64
@@ -350,6 +407,9 @@ func TestOpenFails(t *testing.T) {
 	for name, url := range map[string]string{
 		"unreachable": "postgres://ann:hunter2@127.0.0.1:1/example?sslmode=disable",
 		"malformed":   "postgres://ann:hunter2@local host/example",
+		// The driver would repeat a part of these URLs in its error.
+		"slash in the password": "postgres://ann:hunter2/x@localhost/example",
+		"no scheme":             "ann:hunter2@localhost/example",
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, err := postgres.Open(t.Context(), url)
@@ -361,6 +421,33 @@ func TestOpenFails(t *testing.T) {
 				t.Errorf("the error contains the password: %v", err)
 			}
 		})
+	}
+}
+
+// This test needs no database.
+func TestOpenGivesUpOnSilentDatabase(t *testing.T) {
+	// Connections succeed, but nothing ever answers.
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = silent.Close() }()
+
+	done := make(chan error, 1)
+	go func() {
+		db, err := postgres.Open(t.Context(), "postgres://ann@"+silent.Addr().String()+"/example?sslmode=disable")
+		if err == nil {
+			_ = db.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Open() = nil, want an error")
+		}
+	case <-time.After(8 * time.Second):
+		t.Error("Open() still waits after 8 seconds")
 	}
 }
 

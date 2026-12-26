@@ -22,11 +22,35 @@ func TestRunDoesNotLogListeningWhenPortIsTaken(t *testing.T) {
 	defer func() { _ = taken.Close() }()
 
 	var logs strings.Builder
-	if err := run(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)), io.Discard, taken.Addr().String()); err == nil {
+	cfg := config{addr: taken.Addr().String(), mailOut: io.Discard}
+	if err := run(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)), cfg); err == nil {
 		t.Error("run() = nil, want an error")
 	}
 	if strings.Contains(logs.String(), "listening") {
 		t.Errorf("logged a port that never opened: %s", logs.String())
+	}
+}
+
+// This test needs no database.
+func TestRunFailsWithoutDatabase(t *testing.T) {
+	var logs strings.Builder
+	cfg := config{
+		addr:        "127.0.0.1:0",
+		databaseURL: "postgres://ann:hunter2@127.0.0.1:1/example?sslmode=disable", // Nothing listens on port 1.
+		mailOut:     io.Discard,
+	}
+	// If the server starts after all, it stops without an error at the deadline.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err := run(ctx, slog.New(slog.NewJSONHandler(&logs, nil)), cfg)
+	if err == nil {
+		t.Fatal("run() = nil, want an error")
+	}
+	if logs.String() != "" {
+		t.Errorf("logged before the database was reached: %s", logs.String())
+	}
+	if strings.Contains(err.Error(), "hunter2") { // main logs this error.
+		t.Errorf("the error contains the password: %v", err)
 	}
 }
 
@@ -75,7 +99,7 @@ func startServer(t *testing.T) (url string, mail io.Reader) {
 	mailReader, mailWriter := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := run(ctx, slog.New(slog.NewJSONHandler(logWriter, nil)), mailWriter, "127.0.0.1:0")
+		err := run(ctx, slog.New(slog.NewJSONHandler(logWriter, nil)), config{addr: "127.0.0.1:0", mailOut: mailWriter})
 		_ = logWriter.Close()
 		_ = mailWriter.Close()
 		done <- err

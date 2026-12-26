@@ -75,11 +75,14 @@ func (tx *Tx) AppendEvents(ctx context.Context, events ...accounts.Event) (err e
 // Relay hands each outbox event and its ID to handle, lowest ID first, and
 // removes it once handle succeeds. It stops at the first error, leaving that
 // event for the next call, so delivery is at least once and handle must be
-// idempotent. Errors from handle are returned as they are.
+// idempotent. Errors from handle are returned as they are, except that an error
+// of the driver matches ctx.Err() if it was caused by the end of ctx.
 //
 // Only one Relay works on an outbox at a time, also across processes. While
 // another one does, Relay returns nil without calling handle.
 func (db *DB) Relay(ctx context.Context, handle func(context.Context, notifications.EventID, accounts.Event) error) (err error) {
+	defer func() { err = contextError(ctx, err) }() // Runs after the lock is released.
+
 	// The lock belongs to the connection. If the connection is lost, so is the
 	// lock, and the next statement here fails.
 	conn, err := db.pool.Conn(ctx)

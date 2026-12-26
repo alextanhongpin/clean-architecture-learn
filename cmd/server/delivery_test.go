@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/mail"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/notifications"
 	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
@@ -22,7 +24,8 @@ import (
 // app is what run builds, without HTTP and the timer.
 type app struct {
 	*accountsuc.Account
-	db      *memory.DB
+	store   storage
+	dump    func(*testing.T) string // All stored data.
 	deliver handler
 	logger  *slog.Logger
 	logs    buffer
@@ -47,14 +50,34 @@ func (b *buffer) String() string {
 	return b.text.String()
 }
 
-// newApp connects the features. A nil mailer prints to app.mail, as run does.
+// newApp connects the features in memory. A nil mailer prints to app.mail, as run
+// does.
 func newApp(mailer notificationsuc.Mailer) *app {
-	a := &app{db: new(memory.DB)}
+	db := new(memory.DB)
+	// fmt cannot call methods on unexported fields, so a stored Token would show
+	// its raw value here instead of redacting itself.
+	return newAppOn(memoryStorage(db), func(*testing.T) string { return fmt.Sprintf("%+v", db) }, mailer)
+}
+
+// newPostgresApp does the same on Postgres.
+func newPostgresApp(t *testing.T, mailer notificationsuc.Mailer) *app {
+	url := pgtest.Schema(t)
+	store, err := openStorage(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.close() })
+	raw := pgtest.Connect(t, url)
+	return newAppOn(store, func(t *testing.T) string { return dumpTables(t, raw) }, mailer)
+}
+
+func newAppOn(store storage, dump func(*testing.T) string, mailer notificationsuc.Mailer) *app {
+	a := &app{store: store, dump: dump}
 	if mailer == nil {
 		mailer = mail.New(&a.mail)
 	}
 	a.logger = slog.New(slog.NewJSONHandler(&a.logs, nil))
-	a.Account, a.deliver = connect(a.db, mailer, a.logger)
+	a.Account, a.deliver = connect(a.store, mailer, a.logger)
 	return a
 }
 
@@ -80,7 +103,7 @@ func (a *app) onlyMail(t *testing.T) accounts.Token {
 func TestTokenWorksAfterRedelivery(t *testing.T) {
 	a := newApp(nil)
 	a.register(t, "ann@example.com")
-	err := a.db.Relay(t.Context(), func(ctx context.Context, id notifications.EventID, event accounts.Event) error {
+	err := a.store.relay(t.Context(), func(ctx context.Context, id notifications.EventID, event accounts.Event) error {
 		return errors.Join(a.deliver(ctx, id, event), a.deliver(ctx, id, event))
 	})
 	if err != nil {
@@ -95,14 +118,14 @@ func TestRejectedAddressDoesNotBlock(t *testing.T) {
 	a := newApp(nil)
 	a.register(t, "bob@invalid.example")
 	a.register(t, "ann@example.com")
-	if err := a.db.Relay(t.Context(), a.deliver); err != nil {
+	if err := a.store.relay(t.Context(), a.deliver); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ConfirmEmail(t.Context(), a.onlyMail(t)); err != nil {
 		t.Errorf("the token in the mail does not work: %v", err)
 	}
 	for id, want := range map[notifications.EventID]notifications.Result{1: notifications.Rejected, 2: notifications.Sent} {
-		if got, _, err := a.db.FindNotification(t.Context(), id); err != nil || got.Result != want {
+		if got, _, err := a.store.notifications.FindNotification(t.Context(), id); err != nil || got.Result != want {
 			t.Errorf("result of event %d = %q, %v, want %q", id, got.Result, err, want)
 		}
 	}
@@ -119,7 +142,7 @@ func TestConfirmedUserGetsNoMail(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The outbox holds UserRegistered and EmailConfirmed. Both succeed.
-	if err := a.db.Relay(t.Context(), a.deliver); err != nil {
+	if err := a.store.relay(t.Context(), a.deliver); err != nil {
 		t.Fatal(err)
 	}
 	if a.mail.Len() != 0 {
@@ -157,7 +180,7 @@ func TestHungSendIsStoppedAndLogged(t *testing.T) {
 		a.register(t, "ann@example.com")
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		go relay(ctx, a.logger, a.db, a.deliver)
+		go relay(ctx, a.logger, a.store.relay, a.deliver)
 
 		// The first delivery starts after a second and may take 10.
 		time.Sleep(11*time.Second - 1)
@@ -182,19 +205,58 @@ func TestHungSendIsStoppedAndLogged(t *testing.T) {
 	})
 }
 
-func TestRawTokenIsNotKept(t *testing.T) {
-	a := newApp(nil)
+// The relay must be quiet about a normal shutdown, but not about anything else.
+func TestRelayLogsRealErrors(t *testing.T) {
+	boom := errors.New("boom")
+	tests := map[string]struct {
+		shutdown bool // Shut down while the events are relayed.
+		err      error
+		wantLog  bool
+	}{
+		"stopped by shutdown":            {true, fmt.Errorf("deliver: %w", context.Canceled), false},
+		"failed during shutdown":         {true, boom, true},
+		"failed":                         {false, boom, true},
+		"cancelled, but not by shutdown": {false, context.Canceled, true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				var logs buffer
+				go relay(ctx, slog.New(slog.NewJSONHandler(&logs, nil)), func(context.Context, handler) error {
+					if tt.shutdown {
+						cancel()
+					}
+					return tt.err
+				}, nil)
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if logged := strings.Contains(logs.String(), "ERROR"); logged != tt.wantLog {
+					t.Errorf("logged an error = %t, want %t: %s", logged, tt.wantLog, logs.String())
+				}
+			})
+		})
+	}
+}
+
+func TestRawTokenIsNotStored(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { testRawTokenIsNotStored(t, newApp(nil)) })
+	t.Run("postgres", func(t *testing.T) { testRawTokenIsNotStored(t, newPostgresApp(t, nil)) })
+}
+
+func testRawTokenIsNotStored(t *testing.T, a *app) {
 	id := a.register(t, "ann@example.com")
-	if err := a.db.Relay(t.Context(), a.deliver); err != nil {
+	if err := a.store.relay(t.Context(), a.deliver); err != nil {
 		t.Fatal(err)
 	}
 	if want := fmt.Sprintf(`"msg":"event delivered","event_id":1,"user_id":%q`, string(id)); !strings.Contains(a.logs.String(), want) {
 		t.Errorf("logs = %s, want %s", a.logs.String(), want)
 	}
 	token := a.onlyMail(t)
-	// Proves that the dump below reaches the stored users.
-	if dump := fmt.Sprintf("%+v", a.db); !strings.Contains(dump, string(accounts.HashToken(token))) {
-		t.Fatalf("the stored state does not hold the hash: %s", dump)
+	// Proves that the dump reaches the stored users.
+	if dump := a.dump(t); !strings.Contains(dump, string(accounts.HashToken(token))) {
+		t.Fatalf("the stored data does not hold the hash: %s", dump)
 	}
 	a.checkNoSecret(t, token)
 
@@ -204,15 +266,27 @@ func TestRawTokenIsNotKept(t *testing.T) {
 	a.checkNoSecret(t, token) // The outbox now holds EmailConfirmed.
 }
 
-// checkNoSecret looks for a raw token in the logs and in all stored data. fmt
-// cannot call methods on unexported fields, so a stored Token would show its raw
-// value here instead of redacting itself.
+// checkNoSecret looks for a raw token in the logs and in all stored data.
 func (a *app) checkNoSecret(t *testing.T, token accounts.Token) {
 	t.Helper()
 	if strings.Contains(a.logs.String(), string(token)) {
 		t.Errorf("the logs hold the raw token: %s", a.logs.String())
 	}
-	if dump := fmt.Sprintf("%+v", a.db); strings.Contains(dump, string(token)) {
-		t.Errorf("the stored state holds the raw token: %s", dump)
+	if dump := a.dump(t); strings.Contains(dump, string(token)) {
+		t.Errorf("the stored data holds the raw token: %s", dump)
 	}
+}
+
+// dumpTables returns every row of every table in the schema of db as text. It asks
+// Postgres for the tables, so that a new one is included too.
+func dumpTables(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var dump string
+	err := db.QueryRowContext(t.Context(), `
+		SELECT string_agg(query_to_xml(format('SELECT * FROM %I', tablename), true, false, '')::text, '')
+		FROM pg_tables WHERE schemaname = current_schema()`).Scan(&dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dump
 }

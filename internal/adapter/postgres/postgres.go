@@ -6,11 +6,11 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	_ "embed"
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"net/url"
 	"time"
 
 	"github.com/lib/pq"
@@ -31,6 +31,11 @@ const (
 	maxRuns  = 5 // How often InTx runs a callback in total.
 	minDelay = 10 * time.Millisecond
 	maxDelay = 50 * time.Millisecond
+
+	// connectTimeout limits each new connection, unless the URL sets
+	// connect_timeout. The driver ignores the context while it logs in, so a
+	// database that does not answer would hang the caller.
+	connectTimeout = 5 * time.Second
 )
 
 // errConflict means that another transaction changed a user after this one
@@ -53,13 +58,17 @@ type DB struct {
 // Open connects to the database and creates missing tables. It does not change
 // tables that exist. Call Close when done.
 func Open(ctx context.Context, databaseURL string) (*DB, error) {
-	connector, err := pq.NewConnector(databaseURL)
+	cfg, err := pq.NewConfig(databaseURL)
 	if err != nil {
-		// A url.Error repeats the URL, which may contain a password.
-		if urlErr := new(url.Error); errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return nil, fmt.Errorf("postgres: read database URL: %w", err)
+		// The cause can repeat a part of the URL, such as the password.
+		return nil, errors.New("postgres: the database URL is not valid. Use postgres://user:password@host:5432/name, and percent-encode special characters in the password")
+	}
+	if cfg.ConnectTimeout == 0 {
+		cfg.ConnectTimeout = connectTimeout
+	}
+	connector, err := pq.NewConnectorConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: configure driver: %w", err)
 	}
 	pool := sql.OpenDB(connector)
 	// Statements sent together run in one transaction, so the lock is held until
@@ -135,6 +144,21 @@ func (db *DB) runOnce(ctx context.Context, fn func(context.Context, *Tx) error) 
 		return fmt.Errorf("postgres: commit: %w", err)
 	}
 	return nil
+}
+
+// contextError returns err, and makes it match ctx.Err() if err was caused by the
+// end of ctx. The driver returns errors of its own then: Postgres reports the
+// cancelled statement, and the connection or transaction can no longer be used.
+func contextError(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() == nil || errors.Is(err, ctx.Err()) {
+		return err
+	}
+	pqErr := new(pq.Error)
+	cancelled := errors.As(err, &pqErr) && pqErr.Code == "57014"
+	if cancelled || errors.Is(err, driver.ErrBadConn) || errors.Is(err, sql.ErrTxDone) {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	return err
 }
 
 // violates reports whether err is a violation of the named unique constraint.

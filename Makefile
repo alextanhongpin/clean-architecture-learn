@@ -41,7 +41,10 @@ test-oldest:
 # its data.
 db:
 	@echo "Use it in another terminal:"
-	@echo "  export TEST_DATABASE_URL='postgres://postgres:$(POSTGRES_PASSWORD)@127.0.0.1:$(DB_PORT)/postgres?sslmode=disable'"
+	@echo "  export DATABASE_URL='postgres://postgres:$(POSTGRES_PASSWORD)@127.0.0.1:$(DB_PORT)/postgres?sslmode=disable'"
+	@echo "  make run"
+	@echo "Or run the tests against it:"
+	@echo '  TEST_DATABASE_URL="$$DATABASE_URL" make test'
 	docker run --rm --env POSTGRES_PASSWORD=$(POSTGRES_PASSWORD) --publish 127.0.0.1:$(DB_PORT):5432 $(POSTGRES_IMAGE)
 
 lint:
