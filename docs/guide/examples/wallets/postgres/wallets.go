@@ -45,7 +45,7 @@ func (db *DB) InTx(ctx context.Context, fn func(context.Context, usecase.WalletS
 
 // LockWallets loads two wallets and locks their rows until the transaction ends.
 // It locks in the order of the IDs, whatever the order of the arguments, so two
-// transfers never wait for each other.
+// transfers cannot deadlock. The second one waits for the first.
 func (tx *Tx) LockWallets(ctx context.Context, a, b wallets.WalletID) (*wallets.Wallet, *wallets.Wallet, error) {
 	rows, err := tx.sql.QueryContext(ctx, `
 		SELECT id, balance
