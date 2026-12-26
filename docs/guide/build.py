@@ -1,5 +1,4 @@
-"""Writes build/guide.html. Stops if a code excerpt no longer matches the repository
-or the patch, or if the patch no longer applies."""
+"""Writes build/guide.html. Stops if a code excerpt no longer matches the repository."""
 import re,sys,pathlib,json,subprocess
 from fig import *
 HERE=pathlib.Path(__file__).resolve().parent
@@ -9,15 +8,6 @@ pages=json.loads((OUT/'pages.json').read_text()) if (OUT/'pages.json').exists() 
 def I(s): return re.sub(r'`([^`]+)`',lambda m:f'<code>{e(m[1])}</code>',re.sub(r'\*\*(.+?)\*\*',r'<b>\1</b>',s))
 def P(*s): return ''.join(f'<p>{I(x)}</p>' for x in s)
 def UL(*s,t='ul'): return f'<{t}>'+''.join(f'<li>{I(x)}</li>' for x in s)+f'</{t}>'
-PATCH='docs/guide/examples/new-confirmation-mail.patch'
-def patched():
-    """The lines that the patch leaves in each file, as far as it shows them."""
-    files={}; now=None
-    for l in open(R/PATCH):
-        if l.startswith('+++ b/'): now=files.setdefault(l[6:].strip(),[])
-        elif l.startswith('@@'): now.append('@@')  # Lines around it do not follow each other.
-        elif l[0] in ' +' and not l.startswith('+++'): now.append(l[1:])
-    return files
 def check(src,f,lines):
     """Stops unless src is in lines, in the same order. '...' stands for lines left out."""
     have=[l.strip() for l in lines if l.strip()]; at=0
@@ -27,10 +17,9 @@ def check(src,f,lines):
             at+=1
             if at>len(have): sys.exit(f'NOT IN {f}:\n{part}')
         at+=len(want)
-def pcode(src,f): return code(src,f,'from the patch',patched().get(f) or sys.exit(f'NOT IN THE PATCH: {f}'))
-def code(src,f,note='',lines=None):
+def code(src,f,note=''):
     src=src.strip('\n')
-    if f: check(src,f,lines or open(R/f))
+    if f: check(src,f,open(R/f))
     def hl(l):
         m=re.search(r'(//|--).*$',l); c=''
         if m: c=f'<i>{e(m[0])}</i>'; l=l[:m.start()]
@@ -123,14 +112,18 @@ Q('Why does the controller check that the email is present, if the domain checks
 st=box(8,92,146,64,'Registered','domain','no token yet',mono=False,size=13)+box(258,92,146,64,'Token issued','domain','hash and time stored',mono=False,size=13)+box(506,92,146,64,'Confirmed','domain','token hash cleared',mono=False,size=13)
 st+=line(156,124,255,124)+text(205,115,'IssueToken',11.5,mono=False)+line(406,124,503,124)+text(454,107,'ConfirmEmail',11.5)+text(454,143,'within 5 min',11.5,GREEN,weight=600)
 st+=path('M300 90C300 48 362 48 362 88')+text(331,42,'IssueToken again: new hash, new 5 minutes',11.5)
-st+=path('M362 158C362 200 300 200 300 160','r')+text(331,206,'ConfirmEmail too late: ErrTokenExpired, nothing changes',11.5,RED)
-st+=path('M548 90C548 48 610 48 610 88','r')+text(579,42,'IssueToken: refused',11.5,RED)
+st+=path('M362 158C362 200 300 200 300 160','r')+text(331,206,'ConfirmEmail too late: ErrTokenExpired',11.5,RED)+text(331,223,'RequestConfirmation too early: ErrTokenStillValid',11.5,RED)
+st+=path('M548 90C548 48 610 48 610 88','r')+text(579,25,'RequestConfirmation,',11.5,RED)+text(579,42,'IssueToken: refused',11.5,RED)
 B.append(CH('Rules live in the domain',
 P('A `User` protects its own rules. Its fields are unexported, so other packages can only change it through methods named after what happens. There is no `SetConfirmed`.'),
-FIG(svg(660,182,'<g transform="translate(0 -30)">'+st+'</g>','States of a user'),'The life of a user. Red arrows are attempts that the domain refuses.'),
-code('''// ConfirmEmail confirms the email if the token was issued within ConfirmWithin.
+FIG(svg(660,218,'<g transform="translate(0 -12)">'+st+'</g>','States of a user'),'The life of a user. Red arrows are attempts that the domain refuses, and they change nothing. When the token has expired, `RequestConfirmation` asks for a new mail, and sending it issues a new token.'),
+code('''func (u *User) tokenExpired(now time.Time) bool {
+	return now.Sub(u.state.TokenIssuedAt) > ConfirmWithin
+}
+
+// ConfirmEmail confirms the email if the token was issued within ConfirmWithin.
 func (u *User) ConfirmEmail(now time.Time) error {
-	if now.Sub(u.state.TokenIssuedAt) > ConfirmWithin {
+	if u.tokenExpired(now) {
 		return ErrTokenExpired
 	}
 	u.state.ConfirmedAt = now
@@ -139,12 +132,11 @@ func (u *User) ConfirmEmail(now time.Time) error {
 	u.events = append(u.events, EmailConfirmed{UserID: u.state.ID})
 	return nil
 }''','internal/domain/accounts/user.go'),
-UL('**The time is an argument.** A test can check exactly five minutes without waiting.',
-'**The limit is a constant.** Tests move the clock, not the rule.',
+UL('**The time is an argument, and the limit a constant.** Tests move the clock, not the rule, and never wait.',
 '**The method records an event.** The use case saves it with the user.'),
 '<h2>Where does a rule belong?</h2>',
 T(['The rule needs','Put it in','Example here'],[['One value','A value type','`Email.Validate`'],["One entity's state",'A method on the entity','`User.ConfirmEmail`'],['Data only the database knows','A constraint, reported as a domain error','An email is used once']],widths=(32,38,30)),
-BREAK('In `ConfirmEmail`, change `>` to `>=`. Run `make test`.','`TestConfirmEmail/at_the_limit` fails. One character in a rule, caught in milliseconds without a database.')))
+BREAK('In `tokenExpired`, change `>` to `>=`. Run `make test`.','`TestConfirmEmail/at_the_limit` and two other tests fail. One wrong character, caught without a database.')))
 # ---------- 5
 def dep(x,bad):
     o=''
@@ -262,7 +254,7 @@ c+=er(108,[('Cannot connect','ext',()),('Adds context','adapter',('no domain kin
 B.append(CH('Errors speak the language of the domain',
 P('The use case should not know what `23505` means, and the client should not see SQL. So each error is translated once, at the edge where it enters.'),
 FIG(svg(660,178,c,'Two errors on their way from Postgres to the client'),'An expected failure becomes a domain error with a kind. Anything else stays unknown, is logged, and tells the client nothing.'),
-P('There are only four **kinds**, and every specific error wraps one. The controller looks at the kind, so a new error needs no change there.'),
+P('There are only four **kinds**, and every specific error wraps one. The controller looks at the kind, so a new error needs no change there. Chapter 20 has the one exception.'),
 T(['Kind','Example','Status'],[['`ErrInvalid`','`ErrEmailFormat`: email is malformed','422'],['`ErrNotFound`','`ErrUserNotFound`: no user has this token','404'],['`ErrConflict`','`ErrEmailTaken`: email is taken','409'],['`ErrExpired`','`ErrTokenExpired`: older than five minutes','410'],['none','Lost connection, or a bug','500']],widths=(22,60,18)),
 code('''	ErrEmailTaken       = fmt.Errorf("%w: email is taken", domain.ErrConflict)''','internal/domain/accounts/errors.go'),
 '<h2>Build it: a limit on names</h2>',
@@ -567,7 +559,6 @@ go run ./docs/guide/examples/importusers /tmp/users.csv             # terminal 3
 P('The mail for Ann appears in terminal 2, from a server that knows nothing about the file.'),
 Q('The database goes away in the middle of a long file. The command stops with an error. Is it safe to run it again on the same file?','Yes. Each user is saved in a transaction of their own, so the lines before the failure are complete. The second run reports them as "email is taken" and registers the rest. A test imports one file twice.')))
 # ---------- 20
-PF='new-confirmation-mail.patch'
 def bar(x,w,t,on): f,g=C['domain'] if on else ('#FFFFFF','#8FA3BA'); return f'<rect x="{x}" y="70" width="{w}" height="26" rx="4" fill="{f}" stroke="{g}"{"" if on else " stroke-dasharray=\"4 3\""}/>'+text(x+w/2,87.5,t,11.5,g if on else MUTE,weight=600 if on else 400)
 t0=bar(80,180,'token 1 works: 5 minutes',1)+bar(260,150,'token 1 has expired',0)+bar(410,96,'token 2 works',1)+bar(530,122,'no such user',0)
 t0+=text(8,46,'Client',12,INK,'start',600)+text(8,87.5,'User',12,INK,'start',600)+text(8,150,'Rule',12,INK,'start',600)
@@ -575,23 +566,23 @@ t0+=text(293,14,'the same user, over time',11.5,MUTE)+text(591,14,'unknown addre
 for x,w,a,l in ((170,146,('ErrTokenStillValid','no mail'),'bad'),(330,156,('ConfirmationRequested','mail 2'),'domain'),(591,122,('ErrUserNotFound','no mail'),'bad')):
     t0+=box(x-42,26,84,28,'202','ext',size=12)+line(x,55,x,68)+line(x,98,x,122)+box(x-w/2,124,w,42,a[0],l,a[1],size=11)
 t0+=path('M410 145C458 145 458 130 458 99')
+FEATURE='4c8cd75'
+stat=subprocess.run(['git','show','--numstat','--format=',FEATURE],cwd=R,capture_output=True,text=True)
+if stat.returncode: sys.exit(f'THE COMMIT OF CHAPTER 20 IS NOT IN THE REPOSITORY:\n{stat.stderr}')
+stat=[l.split('\t') for l in stat.stdout.splitlines() if l.endswith('.go')]
 def grown(want):
-    """Lines that the patch adds to the files that want accepts, with their number."""
-    now=''; n={}
-    for l in open(R/PATCH):
-        if l.startswith('+++ b/'): now=l[6:].strip()
-        elif l.startswith('+') and want(now): n[now]=n.get(now,0)+1
-    return f'{sum(n.values())} in {len(n)} file'+('s' if len(n)!=1 else '') if n else '–'
+    """Lines that the feature added to the Go files that want accepts, with their number."""
+    n=[int(added) for added,_,f in stat if want(f)]
+    return f'{sum(n)} in {len(n)} file'+('s' if len(n)!=1 else '') if n else '–'
 test=lambda f: f.endswith('_test.go') or 'storagetest' in f
 steps=[[n,*(grown(lambda f,d=d,t=t: f.startswith(d) and test(f)==t) for t in (False,True))] for n,d in (('1. Domain','internal/domain/'),('2. Use case','internal/usecase/accounts'),('3. Adapters','internal/adapter/'),('4. Controller','internal/controller/'),('5. cmd/server','cmd/server/'),('Notifications','internal/usecase/notifications'))]
 B.append(CH('Add a feature, layer by layer',
-P('Now change the application itself. Today a user whose token has expired is stuck: they cannot get another mail. The new feature is `POST /confirmation-mails` with an email address. It is not part of the application. It is a patch, so that you can read it, apply it and throw it away:'),
-code('''git apply docs/guide/examples/new-confirmation-mail.patch   # try it
-make test
-git restore .                                               # undo it''',None),
+P('This chapter is about the application itself. A user whose token had expired used to be stuck: they could not get another mail. So it got a new feature, `POST /confirmation-mails` with an email address. All of it is in one commit, and this chapter walks through that commit:'),
+code(f'''git show {FEATURE}          # everything, with tests and notes
+git show {FEATURE} '*.go'   # only the code''',None),
 '<h2>1. Domain: when is a new mail allowed?</h2>',
 FIG(svg(660,170,t0,'When a request for a new mail is accepted'),'Two requests for the same user, and one for an address that nobody registered. The rule treats them differently, and the client cannot tell: the answer is 202 each time.'),
-pcode('''func (u *User) RequestConfirmation(now time.Time) error {
+code('''func (u *User) RequestConfirmation(now time.Time) error {
 	if u.Confirmed() {
 		return ErrAlreadyConfirmed
 	}
@@ -601,10 +592,10 @@ pcode('''func (u *User) RequestConfirmation(now time.Time) error {
 	u.events = append(u.events, ConfirmationRequested{UserID: u.state.ID})
 	return nil
 }''','internal/domain/accounts/user.go'),
-P('Start here, with a test, and without thinking of HTTP. The second check is a business rule that is easy to forget: without it, a stranger could fill somebody\'s inbox. The limit is the one we have, so `ConfirmEmail` and the new method now share `tokenExpired`.'),
+P('Start here, with a test, and without thinking of HTTP. The second check is a business rule that is easy to forget: without it, a stranger could fill somebody\'s inbox. The limit was already there, so `ConfirmEmail` and the new method now share `tokenExpired`.'),
 P('The method sends nothing and creates no token. It records a new event, `ConfirmationRequested`, that holds only the user ID.'),
 '<h2>2. Use case: find, ask, save</h2>',
-pcode('''		user, err := store.UserByEmail(ctx, email)
+code('''		user, err := store.UserByEmail(ctx, email)
 		if err != nil {
 			return err
 		}
@@ -612,35 +603,36 @@ pcode('''		user, err := store.UserByEmail(ctx, email)
 			return err
 		}
 		return store.AppendEvents(ctx, user.TakeEvents()...)''','internal/usecase/accounts/account.go'),
-P('The use case needs a way to find a user by email, so `AccountStore` gets one more method, `UserByEmail`. From now on the compiler leads you: nothing that calls itself an `AccountStore` builds until it has the method.'),
+P('Before these lines, the use case checks that the address is well formed. To find a user by email, `AccountStore` gets one more method, `UserByEmail`. From now on the compiler leads you: nothing that calls itself an `AccountStore` builds until it has the method.'),
 '<h2>3. Adapters: one test, two answers</h2>',
 P('Write the test once, in `adapter/storagetest`. It runs on both adapters, and says what "find by email" means: the whole user, `ErrUserNotFound` for an unknown address, and the right to update the user in the same transaction.'),
-pcode('''	return tx.loadUser(tx.sql.QueryRowContext(ctx, selectUser+`WHERE email = $1`, email))''','internal/adapter/postgres/accounts.go'),
-pcode('''	case accounts.ConfirmationRequested:
+code('''	return tx.loadUser(tx.sql.QueryRowContext(ctx, selectUser+`WHERE email = $1`, email))''','internal/adapter/postgres/accounts.go'),
+code('''	case accounts.ConfirmationRequested:
 		eventType, p.UserID = typeConfirmationRequested, e.UserID''','internal/adapter/postgres/outbox.go'),
-P('The second excerpt is easy to miss, because **the compiler does not ask for it**. Postgres stores events as text, and an unknown event is an error. The shared tests catch it with Postgres: they send the new event through the outbox of each adapter.'),
+P('The second excerpt is easy to miss, because **the compiler does not ask for it**. Postgres stores events as text, and an unknown event is an error. The shared tests catch it with Postgres: they send the new event through the outbox of each adapter. Another test, `TestStoredFormOfEvents`, checks that events stored by an older server can still be read. The tables do not change.'),
 '<h2>4. Controller: say the same to everybody</h2>',
-pcode('''	switch {
+code('''	switch {
 	case errors.Is(err, accounts.ErrUserNotFound),
 		errors.Is(err, accounts.ErrAlreadyConfirmed),
 		errors.Is(err, accounts.ErrTokenStillValid):
 	case err != nil:
 		return confirmationMailResponse{}, err
 	}
-	return confirmationMailResponse{Message: "if this address waits for confirmation, a mail is on its way"}, nil''','internal/controller/http.go'),
-P('The use case tells the truth, because another caller, such as a support tool, may need it. The controller faces strangers, so it hides the reason. A failing database still gives a 500.'),
+	return confirmationMailResponse{Message: "if this address needs a new confirmation mail, it is on its way"}, nil''','internal/controller/http.go'),
+P('The use case tells the truth, because another caller, such as a support tool, may need it. The controller faces strangers, so it hides the reason. This is the exception to chapter 10: here the kind of an error would say too much. A malformed address still gives a 422, and a failing database a 500, because neither says who is registered.'),
 '<h2>5. cmd/server: deliver the event</h2>',
-pcode('''		case accounts.ConfirmationRequested:
+code('''		case accounts.ConfirmationRequested:
 			user = e.UserID
 			err = notifier.SendConfirmation(ctx, id, issue(account, e.UserID))''','cmd/server/main.go'),
 P('Notifications does not change at all. It already sends one mail per event, and this is a new event with a new ID. Forget these lines, and the event blocks the outbox: `TestNewMailAfterTokenExpired` fails with "unhandled event".'),
 '<h2>What it took</h2>',T(['Step','Lines added','Lines added to tests'],steps,widths=(34,33,33)),
-P('The rule is a small part of it. Most of the work is asking for the user in a new way, and saying the answer carefully. The domain can be finished and tested before anything else exists. Steps 2 and 3 go together, because the use case tests run on the in-memory adapter.'),
+P('The rule is a small part of it. Most of the work is asking for the user in a new way, and answering carefully. The domain can be finished and tested before anything else exists. Steps 2 and 3 go together, because the use case tests run on the in-memory adapter.'),
 '<h2>What the feature does not promise</h2>',
-UL('**Registration still tells.** `POST /users` answers "email is taken" with a 409, so a stranger can ask there. The new endpoint does not make this worse, but it does not make the addresses secret either.',
+UL('**Anyone can ask.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes, and each one replaces the token before it. There is no limit on requests.',
+'**Registration still tells.** `POST /users` answers "email is taken" with a 409, so a stranger can ask there. The new endpoint does not make this worse, but it does not make the addresses secret either.',
 '**Time may tell.** A request that is accepted writes to the database, and the others do not. We compared the answers, not how long they take.',
 '**Old servers do not know the new event.** An old server that shares the database cannot read it, and its relay stops there. Update every server before the first request.'),
-BREAK('Apply the patch. In `requestConfirmation` in `internal/controller/http.go`, remove the line with `accounts.ErrAlreadyConfirmed`. Run `make test`.','`TestConfirmationMailAnswersAreTheSame/already_confirmed` fails. The API now answers 409 and tells a stranger that the address is registered.'),
+BREAK('In `requestConfirmation` in `internal/controller/http.go`, remove the line with `accounts.ErrAlreadyConfirmed`. Run `make test`.','`TestConfirmationMailAnswersAreTheSame/already_confirmed` fails, and so does `TestNewMailAfterTokenExpired`. The API now answers 409 and tells a stranger that the address is registered.'),
 Q('The token has expired, and the user clicks the button twice within half a second. How many mails do they get, and which token works?','Two mails, if both requests arrive before the relay runs. The request does not change the user, so the rule allows both, and each leaves an event. Only the token in the second mail works. A script could ask hundreds of times in that second, so a public service also needs a limit on requests. To allow one mail only, the domain would have to store when it was last asked, and the table would need a new column.')))
 # ---------- 21
 def trip(y,head,parts,w):
@@ -673,14 +665,12 @@ Q('The admin now asks: "A tag that is used by a product on sale must not be rena
 B.append(CH('Answers and terms','<h2>Answers</h2>','<ol class="ans">'+''.join(f'<li>{I(a)}</li>' for q,a in qs)+'</ol>','<h2>Terms</h2>',
 T(['Term','Meaning'],[['Adapter','Code that connects the application to a database, mail system or other outside system'],['Aggregate','An object, or a small group of them, that must stay consistent and changes together. Here: `User`, and `Order` with its lines'],['At least once','Every event is delivered, and sometimes more than once'],['Deadlock','Two transactions wait for each other, and neither can go on'],['Exclusion constraint','A Postgres rule that refuses a row if it clashes with a stored one, for example because dates overlap'],['Idempotency key','A name for one request, sent again with every repeat, so that the receiver acts once'],['Idempotent','Safe to repeat: the second time changes nothing'],['Lost update','Two changes start from the same data, and the second overwrites the first'],['Outbox','A table of events that still have to be delivered, saved together with the data'],['Port','Another name for the interface that a layer needs. Here: `AccountStore`, `Mailer`'],['Relay','The loop that delivers events from the outbox'],['Row lock','Stops other transactions from changing a row, or locking it, until the transaction ends'],['Transaction script','A function that handles one request with SQL, without layers'],['Use case','One thing that a user wants to do, from start to end'],['Value object','A value with its rules and no identity, such as `Money` or `Email`']],widths=(22,78))))
 def toc(a,b): return f'<ol class="toc" style="counter-reset:t {a-1}">'+''.join(f'<li><a href="#c{i}">{e(chs[i-1])}</a><span>{pages.get(str(i),"")}</span></li>' for i in range(a,b+1))+'</ol>'
-patch=subprocess.run(['git','apply','--check',PATCH],cwd=R,capture_output=True,text=True)
-if patch.returncode: sys.exit(f'THE PATCH DOES NOT APPLY:\n{patch.stderr}')
 cover=f'''<section id="cover"><p class="kick">A learning guide</p><div class="title">Clean architecture in Go</div>
-<p class="lead">Follow one small program from its business rules to a Postgres server that survives being killed, with a picture for each idea. Then see the same ideas at work in eight smaller examples.</p>
+<p class="lead">Follow one small program from its business rules to a Postgres server that survives being killed, with a picture for each idea. Then see the same ideas at work in eight worked examples.</p>
 <div class="two"><div><h2>Who it is for</h2>{P('You can read Go and have written a small web API. You do not need to know clean architecture or domain-driven design.')}</div>
 <div><h2>What you need</h2>{P('The repository `clean-architecture-learn`, Go 1.25 or later, and Docker for the Postgres parts.')}</div></div>
 <h2>How to use it</h2>{P('Read part 1 in order with the code open. The chapters of part 2 build on it, but not on each other. **Break it** boxes ask you to damage the code and watch a test fail. Undo each change with `git restore .`, which discards all your uncommitted edits. Answers to the questions are in the last chapter.')}
-<div class="two"><div><h2>Part 1: The application</h2>{toc(1,13)}</div><div><h2>Part 2: Worked examples</h2>{toc(14,21)}<h2>At the end</h2>{toc(22,22)}</div></div><p class="ver">Describes the code at commit 5a59367. The examples of part 2 were added after it.</p></section>'''
+<div class="two"><div><h2>Part 1: The application</h2>{toc(1,13)}</div><div><h2>Part 2: Worked examples</h2>{toc(14,21)}<h2>At the end</h2>{toc(22,22)}</div></div><p class="ver">Describes the code at commit {FEATURE}.</p></section>'''
 css=(HERE/'style.css').read_text()
 open(OUT/'guide.html','w').write(f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Clean architecture in Go: a learning guide</title><style>{css}</style></head><body>{cover}{"".join(B)}</body></html>')
 print(len(chs),'chapters',fn[0],'figures',len(qs),'questions')
