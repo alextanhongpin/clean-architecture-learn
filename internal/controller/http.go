@@ -27,20 +27,23 @@ const (
 // Accounts is what the handlers need from the use case layer.
 type Accounts interface {
 	Register(ctx context.Context, name string, email accounts.Email) (accounts.UserID, error)
+	RequestConfirmation(context.Context, accounts.Email) error
 	ConfirmEmail(context.Context, accounts.Token) error
 	ListUsers(ctx context.Context, after accounts.UserID, limit int) (accountsuc.UserPage, error)
 }
 
 // New returns the API's routes:
 //
-//	POST /users          register a user
-//	GET  /users          list users in pages (?limit=, ?cursor=)
-//	POST /confirmations  confirm an email
+//	POST /users               register a user
+//	GET  /users               list users in pages (?limit=, ?cursor=)
+//	POST /confirmation-mails  ask for a new confirmation mail
+//	POST /confirmations       confirm an email
 func New(accounts Accounts, logger *slog.Logger) http.Handler {
 	h := &handler{accounts: accounts, logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users", handle(h, http.StatusCreated, h.register))
 	mux.HandleFunc("GET /users", h.listUsers)
+	mux.HandleFunc("POST /confirmation-mails", handle(h, http.StatusAccepted, h.requestConfirmation))
 	mux.HandleFunc("POST /confirmations", handle(h, http.StatusOK, h.confirmEmail))
 	return mux
 }
@@ -73,6 +76,35 @@ type registerResponse struct {
 func (h *handler) register(ctx context.Context, r registerRequest) (registerResponse, error) {
 	id, err := h.accounts.Register(ctx, r.Name, accounts.Email(r.Email))
 	return registerResponse{ID: string(id)}, err
+}
+
+type confirmationMailRequest struct {
+	Email string `json:"email"`
+}
+
+func (r confirmationMailRequest) validate() problems {
+	if r.Email == "" {
+		return problems{"email": "required"}
+	}
+	return nil
+}
+
+type confirmationMailResponse struct {
+	Message string `json:"message"`
+}
+
+// requestConfirmation gives the same answer for every well-formed address, so that
+// it does not reveal which ones are registered.
+func (h *handler) requestConfirmation(ctx context.Context, r confirmationMailRequest) (confirmationMailResponse, error) {
+	err := h.accounts.RequestConfirmation(ctx, accounts.Email(r.Email))
+	switch {
+	case errors.Is(err, accounts.ErrUserNotFound),
+		errors.Is(err, accounts.ErrAlreadyConfirmed),
+		errors.Is(err, accounts.ErrTokenStillValid):
+	case err != nil:
+		return confirmationMailResponse{}, err
+	}
+	return confirmationMailResponse{Message: "if this address needs a new confirmation mail, it is on its way"}, nil
 }
 
 type confirmRequest struct {

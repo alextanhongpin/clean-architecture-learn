@@ -9,7 +9,7 @@ case, and maps the result or error to a JSON response. Business rules belong in
 ## Interface
 
 - `Accounts`: the use case methods the handlers need: `Register`,
-  `ConfirmEmail` and `ListUsers`. This package declares it as the consumer.
+  `RequestConfirmation`, `ConfirmEmail` and `ListUsers`. This package declares it as the consumer.
   `[http.go:Accounts]`
 - `New(accounts Accounts, logger *slog.Logger) http.Handler`: builds the
   routes below. `[http.go:New]`
@@ -18,6 +18,7 @@ case, and maps the result or error to a JSON response. Business rules belong in
 | --- | --- | --- |
 | `POST /users` | `{"name", "email"}` | 201 `{"id"}` |
 | `GET /users` | `?limit=&cursor=`, both optional | 200 `{"users": [{"id", "name", "confirmed"}], "next"}` |
+| `POST /confirmation-mails` | `{"email"}` | 202 `{"message"}` |
 | `POST /confirmations` | `{"token"}` | 200 `{"confirmed": true}` |
 
 Errors are `{"error"}`, plus `"fields"` when a required field is
@@ -42,6 +43,10 @@ empty or a query parameter is malformed.
 - Errors are matched by kind with `errors.Is`. The client sees the full message
   of an error of a known kind, so do not wrap internal details in one. Unknown
   errors are logged and hidden. `[http.go:handler.fail]`
+- `POST /confirmation-mails` answers 202 with the same body for every well-formed
+  address, whether or not a mail follows, so that it does not show who is
+  registered. A malformed address gives a 422, and an unknown error a 500.
+  `[http.go:handler.requestConfirmation]`
 - `GET /users` returns one page. `next` is the `cursor` for the next page, and
   is `""` on the last one. An empty list is `[]`, not `null`.
   `[http.go:handler.listUsers]`
@@ -60,7 +65,8 @@ empty or a query parameter is malformed.
 ## Side Effects
 
 - Changes state only through the `Accounts` implementation.
-  `[http.go:handler.register]` `[http.go:handler.confirmEmail]`
+  `[http.go:handler.register]` `[http.go:handler.requestConfirmation]`
+  `[http.go:handler.confirmEmail]`
 - Handlers write responses as `application/json`. Unmatched routes and methods
   get the plain-text 404 and 405 of `http.ServeMux`.
   `[http.go:handler.respond]` `[http.go:New]`

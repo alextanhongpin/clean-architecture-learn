@@ -211,6 +211,18 @@ func (tx *Tx) UserByID(_ context.Context, id accounts.UserID) (_ *accounts.User,
 	return accounts.RestoreUser(row), nil
 }
 
+// UserByEmail finds the user with an email.
+func (tx *Tx) UserByEmail(_ context.Context, email accounts.Email) (_ *accounts.User, err error) {
+	defer tx.remember(&err)
+	for row := range maps.Values(tx.users) {
+		if row.Email == email {
+			tx.seen[row.ID] = true
+			return accounts.RestoreUser(row), nil
+		}
+	}
+	return nil, accounts.ErrUserNotFound
+}
+
 // UserByTokenHash finds the user whose token has the hash. Users without a token
 // have an empty hash, so an empty hash finds nobody.
 func (tx *Tx) UserByTokenHash(_ context.Context, hash accounts.TokenHash) (_ *accounts.User, err error) {

@@ -20,6 +20,8 @@ func (h *handler) register(ctx context.Context, r registerRequest) (registerResp
 
 It returns one page: `{"users": [...], "next": "..."}`. `limit` sets the page size, 50 by default and from 1 to 100. To get the next page, send `next` back as `cursor`. An empty `next` marks the last page. A malformed `limit` or `cursor` gives a 400, and a well-formed cursor that matches no user gives a 422.
 
+`POST /confirmation-mails` answers 202 with the same message for every well-formed address. The use case returns an error that says why no mail follows, such as `accounts.ErrUserNotFound`, and the handler hides it. Otherwise the answer would show a stranger who is registered. [What this does not cover](architecture.md#what-asking-for-a-new-mail-does-not-cover).
+
 ## Request types
 
 - Keep them, and their JSON tags, unexported in this package.

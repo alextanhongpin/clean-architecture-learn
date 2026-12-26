@@ -186,6 +186,9 @@ func connect(store storage, mailer notificationsuc.Mailer, logger *slog.Logger) 
 		case accounts.UserRegistered:
 			user = e.UserID
 			err = notifier.SendConfirmation(ctx, id, issue(account, e.UserID))
+		case accounts.ConfirmationRequested:
+			user = e.UserID
+			err = notifier.SendConfirmation(ctx, id, issue(account, e.UserID))
 		case accounts.EmailConfirmed:
 			user = e.UserID // Nobody needs to be told.
 		default:

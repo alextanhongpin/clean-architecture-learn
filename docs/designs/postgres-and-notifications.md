@@ -383,7 +383,7 @@ Each entry is an option that was offered for one decision and not chosen.
 
 ## Future Improvements
 
-*   **Resend a confirmation mail**: `IssueToken` already does most of the work. It would help a user whose token has expired and who cannot register again with the same address.
+*   **Resend a confirmation mail** (done after this design, as `POST /confirmation-mails`): `IssueToken` already does most of the work. It would help a user whose token has expired and who cannot register again with the same address.
 *   **Independent delivery**: Let other events pass a failing one, if mail outages block users too often.
 
 --------------------------------------------------------------------------------

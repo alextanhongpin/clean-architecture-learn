@@ -177,6 +177,33 @@ func TestIssueTokenErrors(t *testing.T) {
 	}
 }
 
+func TestRequestConfirmation(t *testing.T) {
+	f := newFixture()
+	id := f.register(t)
+	f.issue(t, id)
+
+	refused := func(email accounts.Email, want error) {
+		t.Helper()
+		if err := f.RequestConfirmation(t.Context(), email); !errors.Is(err, want) {
+			t.Errorf("RequestConfirmation(%q) = %v, want %v", email, err, want)
+		}
+		if events := f.events(t); len(events) != 0 {
+			t.Errorf("RequestConfirmation(%q) recorded %+v", email, events)
+		}
+	}
+	refused("ann@example.com", accounts.ErrTokenStillValid)
+	refused("bob@example.com", accounts.ErrUserNotFound)
+	refused("bob", accounts.ErrEmailFormat)
+
+	f.now = f.now.Add(accounts.ConfirmWithin + time.Second)
+	if err := f.RequestConfirmation(t.Context(), "ann@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := f.events(t), []accounts.Event{accounts.ConfirmationRequested{UserID: id}}; !slices.Equal(got, want) {
+		t.Errorf("events = %+v, want %+v", got, want)
+	}
+}
+
 func TestIssuedIsRedacted(t *testing.T) {
 	issued := accountsuc.Issued{Email: "ann@example.com", Token: "secret"}
 	if got := fmt.Sprintf("%v %+v %#v", issued, issued, issued); strings.Contains(got, "secret") {

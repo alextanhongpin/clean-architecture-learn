@@ -19,8 +19,9 @@ const RelayLockKey = `hashtextextended(current_schema() || ':outbox', 0)`
 
 // The stored form of an event. Changing it breaks events that are already stored.
 const (
-	typeUserRegistered = "user_registered"
-	typeEmailConfirmed = "email_confirmed"
+	typeUserRegistered        = "user_registered"
+	typeConfirmationRequested = "confirmation_requested"
+	typeEmailConfirmed        = "email_confirmed"
 )
 
 type payload struct {
@@ -32,6 +33,8 @@ func encodeEvent(event accounts.Event) (eventType string, data []byte, err error
 	switch e := event.(type) {
 	case accounts.UserRegistered:
 		eventType, p.UserID = typeUserRegistered, e.UserID
+	case accounts.ConfirmationRequested:
+		eventType, p.UserID = typeConfirmationRequested, e.UserID
 	case accounts.EmailConfirmed:
 		eventType, p.UserID = typeEmailConfirmed, e.UserID
 	default:
@@ -49,6 +52,8 @@ func decodeEvent(eventType string, data []byte) (accounts.Event, error) {
 	switch eventType {
 	case typeUserRegistered:
 		return accounts.UserRegistered{UserID: p.UserID}, nil
+	case typeConfirmationRequested:
+		return accounts.ConfirmationRequested{UserID: p.UserID}, nil
 	case typeEmailConfirmed:
 		return accounts.EmailConfirmed{UserID: p.UserID}, nil
 	default:

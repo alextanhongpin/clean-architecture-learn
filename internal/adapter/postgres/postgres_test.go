@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -362,6 +363,45 @@ func TestRelayReportsEndOfContext(t *testing.T) {
 				t.Errorf("Relay() = %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+// A database may hold events from an earlier version of the server, so what is
+// written and what is read must not change.
+func TestStoredFormOfEvents(t *testing.T) {
+	db, raw := open(t)
+	stored := []struct {
+		eventType string
+		event     accounts.Event
+	}{
+		{"user_registered", accounts.UserRegistered{UserID: "1"}},
+		{"confirmation_requested", accounts.ConfirmationRequested{UserID: "1"}},
+		{"email_confirmed", accounts.EmailConfirmed{UserID: "1"}},
+	}
+	var want []accounts.Event
+	for _, s := range stored {
+		if _, err := raw.ExecContext(t.Context(), `INSERT INTO outbox (type, payload) VALUES ($1, '{"user_id": "1"}')`, s.eventType); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, s.event)
+	}
+	var got []accounts.Event
+	err := db.Relay(t.Context(), func(_ context.Context, _ notifications.EventID, event accounts.Event) error {
+		got = append(got, event)
+		return nil
+	})
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("read %+v, %v, want %+v", got, err, want)
+	}
+
+	err = db.InTx(t.Context(), func(ctx context.Context, tx *postgres.Tx) error { return tx.AppendEvents(ctx, want...) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range stored {
+		if n := count(t, raw, `SELECT count(*) FROM outbox WHERE type = $1 AND payload = '{"user_id": "1"}'`, s.eventType); n != 1 {
+			t.Errorf("%T is stored %d times as %s, want 1", s.event, n, s.eventType)
+		}
 	}
 }
 

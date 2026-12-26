@@ -42,7 +42,7 @@ Events are delivered one at a time, so one that keeps failing holds up all later
    DELETE FROM outbox WHERE id = 42;
    ```
 
-   Its mail is never sent, so that user cannot confirm their email address. The server goes on with the next event within a second.
+   Its mail is never sent. The user can [ask for a new one](../README.md#run-it), at the latest five minutes after the last attempt. The server goes on with the next event within a second.
 
 An address that the mail system rejects for good does not block the queue. It is recorded as `rejected` in the `notifications` table.
 
@@ -69,7 +69,7 @@ Work from the inside out. Skip a step that has nothing to add.
 2. Add a method to the feature's use cases, such as `Account` in `internal/usecase/accounts/account.go`. If it needs new storage, add that to `AccountStore`, or to `UserLister` for a read.
 3. Implement the new storage method in `internal/adapter/memory` and `internal/adapter/postgres`, with a test for both in `internal/adapter/storagetest`. The use case tests run on the in-memory adapter, so test the use case now too.
 4. In `internal/controller/http.go`, add the use case method to `Accounts` and the route to `New`. Add a case to `TestRoutes`.
-5. In `cmd/server/main.go`, connect any new dependency. Handle any new event in `connect`, and convert it in `internal/adapter/postgres/outbox.go`, because an unknown one blocks the outbox.
+5. In `cmd/server/main.go`, connect any new dependency. Handle any new event in `connect`, and convert it in `internal/adapter/postgres/outbox.go`, because an unknown one blocks the outbox. If several servers share a database, update all of them before the first such event is stored.
 6. If you added a package under `internal/`, list its imports in `allowed` in `internal/dependency_test.go`.
 
 Then run `make test-postgres`, or `make test` if you do not have Docker.

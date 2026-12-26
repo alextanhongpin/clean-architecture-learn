@@ -113,6 +113,46 @@ func TestIssueTokenAfterConfirmation(t *testing.T) {
 	}
 }
 
+func TestRequestConfirmation(t *testing.T) {
+	tests := map[string]struct {
+		issue, confirm bool
+		after          time.Duration // Since the token was issued.
+		want           error
+	}{
+		"token expired":       {true, false, accounts.ConfirmWithin + 1, nil},
+		"token still valid":   {true, false, accounts.ConfirmWithin, accounts.ErrTokenStillValid},
+		"already confirmed":   {true, true, accounts.ConfirmWithin + 1, accounts.ErrAlreadyConfirmed},
+		"never had any token": {false, false, 0, nil},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			user := newUser(t)
+			if tt.issue {
+				if err := user.IssueToken(accounts.HashToken("secret"), issuedAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.confirm {
+				if err := user.ConfirmEmail(issuedAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			user.TakeEvents()
+
+			if err := user.RequestConfirmation(issuedAt.Add(tt.after)); !errors.Is(err, tt.want) {
+				t.Errorf("RequestConfirmation() = %v, want %v", err, tt.want)
+			}
+			var want []accounts.Event
+			if tt.want == nil {
+				want = []accounts.Event{accounts.ConfirmationRequested{UserID: "1"}}
+			}
+			if got := user.TakeEvents(); !slices.Equal(got, want) {
+				t.Errorf("events = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestHashToken(t *testing.T) {
 	// echo -n abc | sha256sum
 	const want = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

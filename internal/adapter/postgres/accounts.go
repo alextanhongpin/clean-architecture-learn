@@ -38,6 +38,12 @@ func (tx *Tx) UserByID(ctx context.Context, id accounts.UserID) (_ *accounts.Use
 	return tx.loadUser(tx.sql.QueryRowContext(ctx, selectUser+`WHERE id = $1`, id))
 }
 
+// UserByEmail finds the user with an email.
+func (tx *Tx) UserByEmail(ctx context.Context, email accounts.Email) (_ *accounts.User, err error) {
+	defer tx.remember(&err)
+	return tx.loadUser(tx.sql.QueryRowContext(ctx, selectUser+`WHERE email = $1`, email))
+}
+
 // UserByTokenHash finds the user whose token has the hash. An empty hash finds
 // nobody, because users without a token have NULL there.
 func (tx *Tx) UserByTokenHash(ctx context.Context, hash accounts.TokenHash) (_ *accounts.User, err error) {

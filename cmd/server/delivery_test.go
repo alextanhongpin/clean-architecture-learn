@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/mail"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/controller"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
 	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/notifications"
 	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
@@ -25,6 +28,7 @@ import (
 type app struct {
 	*accountsuc.Account
 	store   storage
+	raw     *sql.DB                 // The database, or nil in memory.
 	dump    func(*testing.T) string // All stored data.
 	deliver handler
 	logger  *slog.Logger
@@ -68,7 +72,9 @@ func newPostgresApp(t *testing.T, mailer notificationsuc.Mailer) *app {
 	}
 	t.Cleanup(func() { _ = store.close() })
 	raw := pgtest.Connect(t, url)
-	return newAppOn(store, func(t *testing.T) string { return dumpTables(t, raw) }, mailer)
+	a := newAppOn(store, func(t *testing.T) string { return dumpTables(t, raw) }, mailer)
+	a.raw = raw
+	return a
 }
 
 func newAppOn(store storage, dump func(*testing.T) string, mailer notificationsuc.Mailer) *app {
@@ -114,6 +120,78 @@ func TestTokenWorksAfterRedelivery(t *testing.T) {
 	}
 }
 
+func TestNewMailAfterTokenExpired(t *testing.T) {
+	t.Run("memory", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { // Its clock jumps ahead, so nothing waits.
+			testNewMail(t, newApp(nil), func() { time.Sleep(accounts.ConfirmWithin + time.Second) })
+		})
+	})
+	t.Run("postgres", func(t *testing.T) {
+		a := newPostgresApp(t, nil)
+		testNewMail(t, a, func() {
+			if _, err := a.raw.ExecContext(t.Context(), `UPDATE users SET token_issued_at = token_issued_at - interval '6 minutes'`); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+}
+
+func testNewMail(t *testing.T, a *app, expireToken func()) {
+	api := controller.New(a.Account, a.logger)
+	// ask checks that a stranger gets the same answer each time.
+	ask := func(email string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/confirmation-mails", strings.NewReader(`{"email":"`+email+`"}`)))
+		const want = `{"message":"if this address needs a new confirmation mail, it is on its way"}` + "\n"
+		if w.Code != http.StatusAccepted || w.Body.String() != want {
+			t.Errorf("asking for %s = %d %s, want 202 %s", email, w.Code, w.Body, want)
+		}
+	}
+	// deliver delivers every event twice, which must not matter.
+	deliver := func() {
+		t.Helper()
+		a.mail.Reset()
+		err := a.store.relay(t.Context(), func(ctx context.Context, id notifications.EventID, event accounts.Event) error {
+			return errors.Join(a.deliver(ctx, id, event), a.deliver(ctx, id, event))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	noMail := func(who string) {
+		t.Helper()
+		if deliver(); a.mail.Len() != 0 {
+			t.Errorf("%s got %q, want no mail", who, a.mail.String())
+		}
+	}
+	confirm := func(which string, token accounts.Token, want error) {
+		t.Helper()
+		if err := a.ConfirmEmail(t.Context(), token); !errors.Is(err, want) {
+			t.Errorf("ConfirmEmail(%s token) = %v, want %v", which, err, want)
+		}
+	}
+
+	a.register(t, "ann@example.com")
+	deliver()
+	first := a.onlyMail(t)
+	ask("ann@example.com")
+	noMail("a user with a valid token")
+	ask("unknown@example.com")
+	noMail("an unknown address")
+
+	expireToken()
+	confirm("expired", first, accounts.ErrTokenExpired)
+	ask("ann@example.com")
+	deliver()
+	second := a.onlyMail(t)
+	confirm("replaced", first, accounts.ErrUserNotFound)
+	confirm("new", second, nil)
+
+	ask("ann@example.com")
+	noMail("a confirmed user")
+}
+
 func TestRejectedAddressDoesNotBlock(t *testing.T) {
 	a := newApp(nil)
 	a.register(t, "bob@invalid.example")
@@ -134,6 +212,9 @@ func TestRejectedAddressDoesNotBlock(t *testing.T) {
 func TestConfirmedUserGetsNoMail(t *testing.T) {
 	a := newApp(nil)
 	id := a.register(t, "ann@example.com")
+	if err := a.RequestConfirmation(t.Context(), "ann@example.com"); err != nil {
+		t.Fatal(err)
+	}
 	issued, err := a.IssueToken(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +222,8 @@ func TestConfirmedUserGetsNoMail(t *testing.T) {
 	if err := a.ConfirmEmail(t.Context(), issued.Token); err != nil {
 		t.Fatal(err)
 	}
-	// The outbox holds UserRegistered and EmailConfirmed. Both succeed.
+	// The outbox holds UserRegistered, ConfirmationRequested and EmailConfirmed. All
+	// succeed.
 	if err := a.store.relay(t.Context(), a.deliver); err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,8 @@ type stub struct{ err error }
 func (s stub) Register(context.Context, string, accounts.Email) (accounts.UserID, error) {
 	return "1", s.err
 }
-func (s stub) ConfirmEmail(context.Context, accounts.Token) error { return s.err }
+func (s stub) RequestConfirmation(context.Context, accounts.Email) error { return s.err }
+func (s stub) ConfirmEmail(context.Context, accounts.Token) error        { return s.err }
 func (s stub) ListUsers(context.Context, accounts.UserID, int) (accountsuc.UserPage, error) {
 	return accountsuc.UserPage{}, s.err
 }
@@ -41,6 +42,9 @@ func TestRoutes(t *testing.T) {
 		"confirmed":       {"POST", "/confirmations", `{"token":"x"}`, nil, 200, `{"confirmed":true}`},
 		"token not found": {"POST", "/confirmations", `{"token":"x"}`, accounts.ErrUserNotFound, 404, `{"error":"not found: user"}`},
 		"token expired":   {"POST", "/confirmations", `{"token":"x"}`, accounts.ErrTokenExpired, 410, `{"error":"expired: confirmation token is older than 5m0s"}`},
+		"mail, no email":  {"POST", "/confirmation-mails", `{}`, nil, 400, `{"error":"invalid request","fields":{"email":"required"}}`},
+		"mail, malformed": {"POST", "/confirmation-mails", `{"email":"x"}`, accounts.ErrEmailFormat, 422, `{"error":"invalid: email is malformed"}`},
+		"mail, storage":   {"POST", "/confirmation-mails", `{"email":"x"}`, errors.New("down"), 500, `{"error":"internal error"}`},
 		"empty list":      {"GET", "/users", "", nil, 200, `{"users":[],"next":""}`},
 		"unknown cursor":  {"GET", "/users?cursor=x", "", accounts.ErrCursorUnknown, 422, `{"error":"invalid: cursor matches no user"}`},
 		"list fails":      {"GET", "/users", "", errors.New("down"), 500, `{"error":"internal error"}`},
@@ -55,6 +59,26 @@ func TestRoutes(t *testing.T) {
 			}
 			if got := w.Header().Get("Content-Type"); got != "application/json" {
 				t.Errorf("Content-Type = %q", got)
+			}
+		})
+	}
+}
+
+// A stranger must not learn from the answer which addresses are registered.
+func TestConfirmationMailAnswersAreTheSame(t *testing.T) {
+	const want = `{"message":"if this address needs a new confirmation mail, it is on its way"}`
+	for name, err := range map[string]error{
+		"mail follows":      nil,
+		"not registered":    accounts.ErrUserNotFound,
+		"already confirmed": accounts.ErrAlreadyConfirmed,
+		"token still valid": accounts.ErrTokenStillValid,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := controller.New(stub{err}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/confirmation-mails", strings.NewReader(`{"email":"ann@example.com"}`)))
+			if got := strings.TrimSpace(w.Body.String()); w.Code != 202 || got != want {
+				t.Errorf("got %d %s\nwant 202 %s", w.Code, got, want)
 			}
 		})
 	}

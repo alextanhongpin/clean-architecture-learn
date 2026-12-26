@@ -17,7 +17,7 @@ The storage adapter for a Postgres database. It serves both features, and implem
   - `ListUsers(ctx, after, limit) (accountsuc.UserPage, error)`: returns one page of users; implements `accountsuc.UserLister`. `[accounts.go:DB.ListUsers]`
   - `Relay(ctx, handle) error`: passes outbox events and their IDs to `handle` until the outbox is empty or an error occurs. `[outbox.go:DB.Relay]`
   - `FindNotification` and `SaveNotification`: the result for an event; implement `notificationsuc.Store`. `[notifications.go:DB.FindNotification]` `[notifications.go:DB.SaveNotification]`
-- `Tx`: one run of a transaction; implements `accountsuc.AccountStore`. Get one from `InTx`. `[postgres.go:Tx]` `[accounts.go:Tx.CreateUser]` `[accounts.go:Tx.UserByID]` `[accounts.go:Tx.UserByTokenHash]` `[accounts.go:Tx.UpdateUser]` `[outbox.go:Tx.AppendEvents]`
+- `Tx`: one run of a transaction; implements `accountsuc.AccountStore`. Get one from `InTx`. `[postgres.go:Tx]` `[accounts.go:Tx.CreateUser]` `[accounts.go:Tx.UserByID]` `[accounts.go:Tx.UserByEmail]` `[accounts.go:Tx.UserByTokenHash]` `[accounts.go:Tx.UpdateUser]` `[outbox.go:Tx.AppendEvents]`
 - `RelayLockKey`: the SQL expression for the key of the relay lock. `[outbox.go:RelayLockKey]`
 
 ## Invariants
@@ -35,7 +35,7 @@ Relay:
 - Only one `Relay` works on an outbox at a time, also across processes. While another one does, `Relay` returns nil without delivering. The lock belongs to a connection, so Postgres releases it when the connection is lost. `[outbox.go:DB.Relay]`
 - Each step delivers the committed event with the lowest ID. An event that commits late can come after one with a higher ID, so order is only guaranteed for events of one user. `[outbox.go:DB.Relay]`
 - IDs can have gaps, because a transaction that is rolled back uses them up. `[schema.sql:outbox]`
-- An event of an unknown type is an error that names the event ID. It stays first and blocks the queue. `[outbox.go:decodeEvent]`
+- An event of an unknown type is an error that names the event ID. It stays first and blocks the queue. This also happens to an older server that shares the database, so update every server before the first event of a new type is stored. `[outbox.go:decodeEvent]`
 - `handle` uses other connections than the relay, so the pool must allow at least two. `[outbox.go:DB.Relay]`
 
 Storage:
@@ -43,7 +43,7 @@ Storage:
 - "No token" and "not confirmed" are zero values in Go and NULL in the database. `[accounts.go:nullHash]` `[accounts.go:nullTime]`
 - Times are stored to the microsecond and returned in UTC. `[accounts.go:Tx.loadUser]`
 - Names and IDs are compared byte by byte, through `COLLATE "C"`. `[schema.sql:users]`
-- `Open` does not change tables that exist. After a change to the schema or to a stored event, create the database again. `[postgres.go:Open]`
+- `Open` does not change tables that exist. After a change to the schema or to a stored event, create the database again. A new type of event needs no change to the database. `TestStoredFormOfEvents` checks that stored events can still be read. `[postgres.go:Open]`
 - Servers that start at the same time create the tables one after the other. `[postgres.go:schemaLock]`
 - An error from `Open` does not repeat the URL, which may contain a password. For a URL that cannot be read, it does not give the cause either, because the driver's message repeats parts of the URL. `[postgres.go:Open]`
 - A new connection gets 5 seconds, unless the URL sets `connect_timeout`. The driver ignores the context while it logs in. `[postgres.go:connectTimeout]`

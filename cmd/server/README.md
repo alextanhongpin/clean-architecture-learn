@@ -22,7 +22,7 @@ lost when the process stops.
 - Shutdown waits up to 10 seconds in total for open requests and the relay, and only then closes the database. If they take longer, the server exits with an error. `[main.go:run]`
 - Shutdown cancels a delivery that is running. Undelivered events stay in Postgres for the next start, and are lost in memory. If the mail was already sent but its result was not recorded, the next start sends a second one. `[main.go:run]`
 - Request headers must arrive within 5 seconds. `[main.go:run]`
-- The handler from `connect` must cover every `accounts.Event`; an unknown event returns an error and stays at the head of the outbox, blocking later events. `EmailConfirmed` is accepted and does nothing. `[main.go:connect]`
+- The handler from `connect` must cover every `accounts.Event`; an unknown event returns an error and stays at the head of the outbox, blocking later events. `UserRegistered` and `ConfirmationRequested` each send one mail, and `EmailConfirmed` is accepted and does nothing. `[main.go:connect]`
 - An event that fails is tried again about a second later. Until it succeeds, all later events wait. `[main.go:relay]`
 - Each delivery gets 10 seconds. This works only if the mail adapter stops when the context ends. `[main.go:deliveryTimeout]`
 - Notifications gets the address and token through the `issue` closure, so neither feature imports the other. A confirmed user needs no mail. Any other error, also for an unknown user, is a failed delivery. `[main.go:issue]`

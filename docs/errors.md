@@ -15,7 +15,7 @@ var ErrEmailTaken = fmt.Errorf("%w: email is taken", domain.ErrConflict)
 ```
 
 - Code that reacts to one case matches the specific error: `errors.Is(err, accounts.ErrEmailTaken)`. For example, `cmd/server` matches `accounts.ErrAlreadyConfirmed` to skip a mail, and Notifications matches `notifications.ErrRejected` to record a result.
-- The controller matches the kind: `errors.Is(err, domain.ErrConflict)` becomes 409. A new specific error needs no change there.
+- The controller matches the kind: `errors.Is(err, domain.ErrConflict)` becomes 409. A new specific error needs no change there. There is one exception: `POST /confirmation-mails` matches the specific errors that would show who is registered, and hides them.
 
 `errors.Is` takes the error first and the target second. Swapping them compiles, and then fails to match wrapped errors.
 

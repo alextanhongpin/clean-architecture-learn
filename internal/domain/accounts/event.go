@@ -10,10 +10,16 @@ type UserRegistered struct {
 	UserID UserID
 }
 
+// ConfirmationRequested is recorded when a user asks for a new confirmation mail.
+type ConfirmationRequested struct {
+	UserID UserID
+}
+
 // EmailConfirmed is recorded when a user proves ownership of their email.
 type EmailConfirmed struct {
 	UserID UserID
 }
 
-func (UserRegistered) event() {}
-func (EmailConfirmed) event() {}
+func (UserRegistered) event()        {}
+func (ConfirmationRequested) event() {}
+func (EmailConfirmed) event()        {}

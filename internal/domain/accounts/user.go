@@ -80,9 +80,28 @@ func (u *User) IssueToken(hash TokenHash, now time.Time) error {
 	return nil
 }
 
+// RequestConfirmation asks for a new confirmation mail. It returns
+// ErrAlreadyConfirmed when there is nothing left to confirm, and
+// ErrTokenStillValid while the token of the last mail works. That also limits how
+// often a stranger can have mail sent to this address.
+func (u *User) RequestConfirmation(now time.Time) error {
+	if u.Confirmed() {
+		return ErrAlreadyConfirmed
+	}
+	if !u.tokenExpired(now) {
+		return ErrTokenStillValid
+	}
+	u.events = append(u.events, ConfirmationRequested{UserID: u.state.ID})
+	return nil
+}
+
+func (u *User) tokenExpired(now time.Time) bool {
+	return now.Sub(u.state.TokenIssuedAt) > ConfirmWithin
+}
+
 // ConfirmEmail confirms the email if the token was issued within ConfirmWithin.
 func (u *User) ConfirmEmail(now time.Time) error {
-	if now.Sub(u.state.TokenIssuedAt) > ConfirmWithin {
+	if u.tokenExpired(now) {
 		return ErrTokenExpired
 	}
 	u.state.ConfirmedAt = now

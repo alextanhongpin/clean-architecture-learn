@@ -16,5 +16,6 @@ var (
 	ErrUserNotFound     = fmt.Errorf("%w: user", domain.ErrNotFound)
 	ErrEmailTaken       = fmt.Errorf("%w: email is taken", domain.ErrConflict)
 	ErrAlreadyConfirmed = fmt.Errorf("%w: email is already confirmed", domain.ErrConflict)
+	ErrTokenStillValid  = fmt.Errorf("%w: the last confirmation token still works", domain.ErrConflict)
 	ErrTokenExpired     = fmt.Errorf("%w: confirmation token is older than %s", domain.ErrExpired, ConfirmWithin)
 )

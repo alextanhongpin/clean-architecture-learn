@@ -34,7 +34,7 @@ There is one exception. A use case may call another feature through a function t
 
 ## Grouping
 
-Group related operations in one struct: `Account` has `Register`, `IssueToken`, `ConfirmEmail` and `ListUsers`. One struct per operation is noise, and a `UserUsecase` that does everything is the opposite problem. Split a struct when its methods stop sharing dependencies.
+Group related operations in one struct: `Account` has `Register`, `IssueToken`, `RequestConfirmation`, `ConfirmEmail` and `ListUsers`. One struct per operation is noise, and a `UserUsecase` that does everything is the opposite problem. Split a struct when its methods stop sharing dependencies.
 
 ## Interfaces belong here
 

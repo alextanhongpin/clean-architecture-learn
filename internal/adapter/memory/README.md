@@ -14,6 +14,7 @@ An in-process storage adapter that needs no database. It passes the same [tests]
 - `Tx`: the data inside a transaction; implements `accountsuc.AccountStore`. Get one from `InTx`. `[memory.go:Tx]`
   - `CreateUser(ctx, user) error`: returns `accounts.ErrEmailTaken` if the email is in use. `[memory.go:Tx.CreateUser]`
   - `UserByID(ctx, id) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the ID. `[memory.go:Tx.UserByID]`
+  - `UserByEmail(ctx, email) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the email. `[memory.go:Tx.UserByEmail]`
   - `UserByTokenHash(ctx, hash) (*accounts.User, error)`: returns `accounts.ErrUserNotFound` if no user has the hash. `[memory.go:Tx.UserByTokenHash]`
   - `UpdateUser(ctx, user) error`: replaces a user that was loaded or created in the same transaction. `[memory.go:Tx.UpdateUser]`
   - `AppendEvents(ctx, events...) error`: adds events to the outbox on commit. `[memory.go:Tx.AppendEvents]`

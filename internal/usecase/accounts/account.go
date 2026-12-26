@@ -17,6 +17,8 @@ type AccountStore interface {
 	CreateUser(context.Context, *accounts.User) error
 	// UserByID returns accounts.ErrUserNotFound when no user has the ID.
 	UserByID(context.Context, accounts.UserID) (*accounts.User, error)
+	// UserByEmail returns accounts.ErrUserNotFound when no user has the email.
+	UserByEmail(context.Context, accounts.Email) (*accounts.User, error)
 	// UserByTokenHash returns accounts.ErrUserNotFound when no user has the hash.
 	// An empty hash means that there is no token, so it matches nobody.
 	UserByTokenHash(context.Context, accounts.TokenHash) (*accounts.User, error)
@@ -129,6 +131,26 @@ func (a *Account) IssueToken(ctx context.Context, id accounts.UserID) (Issued, e
 		return Issued{}, err
 	}
 	return Issued{Email: email, Token: token}, nil
+}
+
+// RequestConfirmation asks for a new confirmation mail for the user with email. It
+// returns accounts.ErrEmailFormat for a malformed one. The other domain errors say
+// whether the email is registered, so do not show them to a stranger:
+// accounts.ErrUserNotFound, ErrAlreadyConfirmed and ErrTokenStillValid.
+func (a *Account) RequestConfirmation(ctx context.Context, email accounts.Email) error {
+	if err := email.Validate(); err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(ctx context.Context, store AccountStore) error {
+		user, err := store.UserByEmail(ctx, email)
+		if err != nil {
+			return err
+		}
+		if err := user.RequestConfirmation(a.now()); err != nil {
+			return err
+		}
+		return store.AppendEvents(ctx, user.TakeEvents()...)
+	})
 }
 
 // ConfirmEmail confirms the user that owns token.

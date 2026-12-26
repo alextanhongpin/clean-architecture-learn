@@ -35,6 +35,7 @@ func Run(t *testing.T, open func(*testing.T) Storage) {
 		{"duplicate email", testDuplicateEmail},
 		{"duplicate ID", testDuplicateID},
 		{"unknown user", testUnknownUser},
+		{"find a user by email", testUserByEmail},
 		{"update of a user from an earlier transaction", testUpdateFromEarlierTransaction},
 		{"save and load a user", testSaveAndLoad},
 		{"list is sorted by byte, then ID", testListOrder},
@@ -78,6 +79,10 @@ func testIgnoredStoreError(t *testing.T, open func(*testing.T) Storage) {
 		}, accounts.ErrEmailTaken},
 		"unknown ID": {func(ctx context.Context, store accountsuc.AccountStore) error {
 			_, err := store.UserByID(ctx, "2")
+			return err
+		}, accounts.ErrUserNotFound},
+		"unknown email": {func(ctx context.Context, store accountsuc.AccountStore) error {
+			_, err := store.UserByEmail(ctx, "unknown@example.com")
 			return err
 		}, accounts.ErrUserNotFound},
 		"unknown hash": {func(ctx context.Context, store accountsuc.AccountStore) error {
@@ -137,6 +142,9 @@ func testUnknownUser(t *testing.T, s Storage) {
 		"ID": func(ctx context.Context, store accountsuc.AccountStore) (*accounts.User, error) {
 			return store.UserByID(ctx, "3")
 		},
+		"email": func(ctx context.Context, store accountsuc.AccountStore) (*accounts.User, error) {
+			return store.UserByEmail(ctx, "3@example.com")
+		},
 		"hash": func(ctx context.Context, store accountsuc.AccountStore) (*accounts.User, error) {
 			return store.UserByTokenHash(ctx, accounts.HashToken("unknown"))
 		},
@@ -154,6 +162,23 @@ func testUnknownUser(t *testing.T, s Storage) {
 				t.Errorf("got %v, want %v", err, accounts.ErrUserNotFound)
 			}
 		})
+	}
+}
+
+// The user must be complete, and the same transaction may update it.
+func testUserByEmail(t *testing.T, s Storage) {
+	ann := accounts.UserState{ID: "1", Name: "Ann", Email: "1@example.com", TokenHash: accounts.HashToken("secret"), TokenIssuedAt: now}
+	createUsers(t, s, ann, accounts.UserState{ID: "2", Name: "Bob"})
+	err := s.InTx(t.Context(), func(ctx context.Context, store accountsuc.AccountStore) error {
+		user, err := store.UserByEmail(ctx, "1@example.com")
+		if err != nil {
+			return err
+		}
+		compareState(t, user.State(), ann)
+		return store.UpdateUser(ctx, user)
+	})
+	if err != nil {
+		t.Error(err)
 	}
 }
 
@@ -371,7 +396,7 @@ func testFailedEventIsDeliveredAgain(t *testing.T, s Storage) {
 	events := []accounts.Event{
 		accounts.UserRegistered{UserID: "1"},
 		accounts.EmailConfirmed{UserID: "2"},
-		accounts.UserRegistered{UserID: "3"},
+		accounts.ConfirmationRequested{UserID: "3"},
 	}
 	err := s.InTx(t.Context(), func(ctx context.Context, store accountsuc.AccountStore) error {
 		return store.AppendEvents(ctx, events...)

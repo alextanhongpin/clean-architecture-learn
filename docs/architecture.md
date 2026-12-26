@@ -37,7 +37,18 @@ Other names you may meet for the same things:
 | The server creates missing tables, but never changes one | Changing a table or a stored event means creating the example database again. A production system needs migrations |
 | The in-memory adapter checks that an email is unique before it inserts | Transactions run one at a time under a lock, so nothing can insert in between |
 | A duplicate user ID is a plain error, so the API answers 500 | It is a bug in the caller, not a business rule |
+| No limit on requests, also not for `POST /confirmation-mails`, which sends mail | A limit belongs in front of the server or in the controller. [What follows from that](#what-asking-for-a-new-mail-does-not-cover) |
 | Mail is printed to stdout, with the raw token | `adapter/mail` takes the place of a mail provider. It rejects addresses that end in `@invalid.example`, so that you can try that path |
+
+### What asking for a new mail does not cover
+
+Anyone may call `POST /confirmation-mails` with any address. The domain refuses a new mail while the last token works, so normally an address gets at most one mail in five minutes. What remains open:
+
+- **Many requests at once.** A request does not change the user. It leaves an event, and the token is only replaced when the event is delivered, up to a second later, or later still if mail is held up. Each request that arrives before that sends a mail of its own. To allow only one, the user would have to store when they last asked, which needs a new column.
+- **Mail that nobody asked for.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Each new mail replaces the token before it. A stranger normally cannot replace a token that still works, but the mails of several requests at once do: only the newest one counts. The stranger never sees a token.
+- **Time.** The answer has the same status and body for every well-formed address, but only an accepted request writes to the database. The time to answer may therefore show that an address is registered and waiting. This was not measured.
+- **Registration tells anyway.** `POST /users` answers 409 "email is taken" for a registered address.
+- **A failing database.** The answer is then 500, for every address.
 
 ## Claims and their evidence
 
@@ -50,7 +61,7 @@ These docs make claims about how the design behaves with a real database, with s
 | C3 | The database decides uniqueness, and the adapter translates the violation | [ADR 059](adr/ADR-059-storage-adapter.md), [Repositories](repository.md#uniqueness) | Holds with Postgres. In `TestConcurrentRegisterSameEmail` in `adapter/postgres`, 20 requests register one email: one succeeds and 19 get `ErrEmailTaken`. The in-memory adapter still checks first and inserts second |
 | C4 | A lock or a condition prevents lost updates when a rule depends on the current value | [Repositories](repository.md#writes) | A condition holds: the [version check](adr/ADR-066-version-check.md), tested by `TestConcurrentConfirmSameToken` in `adapter/postgres`. No use case needs a lock. One is tested in the learning guide's [wallets example](guide/examples/wallets) |
 | C5 | No event is lost if the outbox is as durable as the data | [ADR 062](adr/ADR-062-outbox.md) | Holds with Postgres when the server process is killed. In `TestEventSurvivesKill` in `cmd/server`, a user registers and the server is killed with SIGKILL before the event is delivered. After a restart the mail arrives, and its token works. Not in memory, where stopping the process loses both. Untested: a kill during a delivery, and a crash of Postgres or its machine |
-| C6 | Handlers cope with an event that is delivered twice | [ADR 062](adr/ADR-062-outbox.md), [Use cases](usecase.md#events-and-the-outbox) | Holds, [except in four cases](#when-a-second-mail-is-sent). `TestRedeliverySendsOneMail` in `usecase/notifications` and `TestTokenWorksAfterRedelivery` in `cmd/server` deliver one event twice |
+| C6 | Handlers cope with an event that is delivered twice | [ADR 062](adr/ADR-062-outbox.md), [Use cases](usecase.md#events-and-the-outbox) | Holds, [except in four cases](#when-a-second-mail-is-sent). `TestRedeliverySendsOneMail` in `usecase/notifications` and `TestTokenWorksAfterRedelivery` in `cmd/server` deliver one event twice. `TestNewMailAfterTokenExpired` in `cmd/server` does the same for a new mail, on both storage adapters |
 | C7 | Reads sort, filter and page in the query | [ADR 060](adr/ADR-060-read-models.md), [Repositories](repository.md#reads) | Sorting and paging in the query hold. In `TestPagesAreComplete` in `adapter/postgres`, pages of 100 return each of 10,000 users exactly once while others register. Streaming was dropped by choice for lists served in pages, not disproved, and ADR 060 is corrected. Filtering is untested, because nothing needs a filter |
 | C8 | Features do not import each other. They share events, or are connected in `cmd/` | [Packages](#packages-by-layer-or-by-feature) | Holds for imports: `TestDependencyRule` and `TestForbidden` in `internal`. Notifications still calls Accounts once at run time, through `cmd/`, and no test can see that. The rule in [Use cases](usecase.md#responsibilities) is corrected |
 
@@ -117,7 +128,7 @@ internal/
 
 A feature completes the sentence "I want to…". Keeping its code in one package means fewer type conversions and smaller diffs. The price is that the compiler no longer keeps its layers apart, so split a feature into sub-packages once its rules are complex.
 
-Features should not import each other. Let one publish an event that the other handles, or connect them in `cmd/`. The example does both: `cmd/server` passes the `UserRegistered` event to Notifications, together with a function that gets the token from Accounts. [ADR 065](adr/ADR-065-events-between-features.md) says why.
+Features should not import each other. Let one publish an event that the other handles, or connect them in `cmd/`. The example does both: `cmd/server` passes the `UserRegistered` and `ConfirmationRequested` events to Notifications, together with a function that gets the token from Accounts. [ADR 065](adr/ADR-065-events-between-features.md) says why.
 
 Name a package after what it provides. If it converts between two things, name the conversion: `html2md`, not a `ToMarkdown` function in `html`.
 

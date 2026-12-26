@@ -2,7 +2,7 @@
 
 A small, runnable example of clean architecture and domain-driven design, with the notes behind it. It uses Go's own features (packages, implicit interfaces, function types, generics) instead of a framework. Its only dependency is the Postgres driver, `lib/pq`.
 
-The example has two features. Accounts registers a user and confirms their email address within five minutes. Notifications sends the mail with the confirmation token.
+The example has two features. Accounts registers a user and confirms their email address within five minutes. If the user is too late, they can ask for a new mail. Notifications sends the mails with the confirmation token.
 
 ## Run it
 
@@ -21,6 +21,15 @@ curl localhost:8080/confirmations -d '{"token":"<token>"}'
 curl localhost:8080/users
 # {"users":[{"id":"<id>","name":"Ann","confirmed":true}],"next":""}
 ```
+
+A token works for five minutes. After that, ask for a new mail:
+
+```sh
+curl localhost:8080/confirmation-mails -d '{"email":"ann@example.com"}'
+# {"message":"if this address needs a new confirmation mail, it is on its way"}
+```
+
+The answer is the same for every well-formed address, so that it does not show who is registered. No mail follows if the address is unknown or confirmed, or if its last token still works. [What this does not cover](docs/architecture.md#what-asking-for-a-new-mail-does-not-cover).
 
 The list comes in pages of 50. Set `limit` (1 to 100) to change that. If `next` is not empty, pass it back to get the next page: `curl 'localhost:8080/users?limit=10&cursor=<next>'`.
 
@@ -63,7 +72,7 @@ Each code directory has a README that lists its interface, invariants and side e
 ### Global invariants
 
 - Imports point inwards, towards the domain, and features do not import each other. `[internal/dependency_test.go:TestDependencyRule]`
-- A user change and its events are saved in one transaction. `[internal/usecase/accounts/account.go:UnitOfWork]`
+- A user change and its events are saved in one transaction. An event can also be saved without a user change. `[internal/usecase/accounts/account.go:UnitOfWork]`
 - Events are delivered at least once, so handlers must be idempotent. With Postgres, undelivered events survive a restart. In memory, they are lost with the rest of the data. `[internal/adapter/postgres/outbox.go:DB.Relay]` `[internal/adapter/memory/memory.go:DB.Relay]`
 - If `DATABASE_URL` is set, the server uses that database or does not start. It never falls back to memory. `[cmd/server/main.go:openStorage]`
 - Both storage adapters pass the same tests, and only the Postgres adapter imports the driver. `[internal/adapter/storagetest/storagetest.go:Run]` `[internal/dependency_test.go:allowed]`
