@@ -504,7 +504,10 @@ code('''	outcome, err := c.provider.Charge(ctx, row.ID, row.Cents)
 	if err := payment.Settle(outcome); err != nil {
 		return payments.Pending, err
 	}
-	if err := c.store.SavePayment(ctx, payment); err != nil {''',EX+'payments/usecase/checkout.go','settle, which Pay and Resume share'),
+	if err := c.store.SavePayment(ctx, payment); err != nil {
+		return payments.Pending, err
+	}
+	return outcome, nil''',EX+'payments/usecase/checkout.go','settle, which Pay and Resume share'),
 '<h2>Why the call is not in a transaction</h2>',
 P('Put the call inside a transaction, and two things go wrong. The transaction, with its locks, stays open for as long as the provider needs. And a rollback removes your record of the payment, but not the charge. So the interface has no transaction at all. Each method of `Store` is one, and the call sits between two of them:'),
 T(['It stops','What is left','What `Resume` does'],[
@@ -567,15 +570,17 @@ for x,w,a,l in ((170,146,('ErrTokenStillValid','no mail'),'bad'),(330,156,('Conf
     t0+=box(x-42,26,84,28,'202','ext',size=12)+line(x,55,x,68)+line(x,98,x,122)+box(x-w/2,124,w,42,a[0],l,a[1],size=11)
 t0+=path('M410 145C458 145 458 130 458 99')
 FEATURE='4c8cd75'
+LATEST='7b3245a' # The last commit that changed the application or the examples.
 stat=subprocess.run(['git','show','--numstat','--format=',FEATURE],cwd=R,capture_output=True,text=True)
 if stat.returncode: sys.exit(f'THE COMMIT OF CHAPTER 20 IS NOT IN THE REPOSITORY:\n{stat.stderr}')
-stat=[l.split('\t') for l in stat.stdout.splitlines() if l.endswith('.go')]
+stat=[l.split('\t') for l in stat.stdout.splitlines()]
 def grown(want):
-    """Lines that the feature added to the Go files that want accepts, with their number."""
+    """Lines that the feature added to the files that want accepts, with their number."""
     n=[int(added) for added,_,f in stat if want(f)]
     return f'{sum(n)} in {len(n)} file'+('s' if len(n)!=1 else '') if n else '–'
 test=lambda f: f.endswith('_test.go') or 'storagetest' in f
-steps=[[n,*(grown(lambda f,d=d,t=t: f.startswith(d) and test(f)==t) for t in (False,True))] for n,d in (('1. Domain','internal/domain/'),('2. Use case','internal/usecase/accounts'),('3. Adapters','internal/adapter/'),('4. Controller','internal/controller/'),('5. cmd/server','cmd/server/'),('Notifications','internal/usecase/notifications'))]
+steps=[[n,*(grown(lambda f,d=d,t=t: f.endswith('.go') and f.startswith(d) and test(f)==t) for t in (False,True))] for n,d in (('1. Domain','internal/domain/'),('2. Use case','internal/usecase/accounts'),('3. Adapters','internal/adapter/'),('4. Controller','internal/controller/'),('5. cmd/server','cmd/server/'),('Notifications','internal/usecase/notifications'))]
+steps.append(['Notes and README files',grown(lambda f: f.endswith('.md')),'–'])
 B.append(CH('Add a feature, layer by layer',
 P('This chapter is about the application itself. A user whose token had expired used to be stuck: they could not get another mail. So it got a new feature, `POST /confirmation-mails` with an email address. All of it is in one commit, and this chapter walks through that commit:'),
 code(f'''git show {FEATURE}          # everything, with tests and notes
@@ -617,9 +622,8 @@ code('''	switch {
 		errors.Is(err, accounts.ErrTokenStillValid):
 	case err != nil:
 		return confirmationMailResponse{}, err
-	}
-	return confirmationMailResponse{Message: "if this address needs a new confirmation mail, it is on its way"}, nil''','internal/controller/http.go'),
-P('The use case tells the truth, because another caller, such as a support tool, may need it. The controller faces strangers, so it hides the reason. This is the exception to chapter 10: here the kind of an error would say too much. A malformed address still gives a 422, and a failing database a 500, because neither says who is registered.'),
+	}''','internal/controller/http.go'),
+P('The use case tells the truth, because another caller, such as a support tool, may need it. The controller faces strangers, so it hides the reason. This is the exception to chapter 10: here the kind of an error would say too much. After these lines, everybody gets a 202 and "if this address needs a new confirmation mail, it is on its way". A malformed address still gives a 422, and a failing database a 500, because neither says who is registered.'),
 '<h2>5. cmd/server: deliver the event</h2>',
 code('''		case accounts.ConfirmationRequested:
 			user = e.UserID
@@ -628,7 +632,7 @@ P('Notifications does not change at all. It already sends one mail per event, an
 '<h2>What it took</h2>',T(['Step','Lines added','Lines added to tests'],steps,widths=(34,33,33)),
 P('The rule is a small part of it. Most of the work is asking for the user in a new way, and answering carefully. The domain can be finished and tested before anything else exists. Steps 2 and 3 go together, because the use case tests run on the in-memory adapter.'),
 '<h2>What the feature does not promise</h2>',
-UL('**Anyone can ask.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes, and each one replaces the token before it. There is no limit on requests.',
+UL('**Anyone can ask.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Requests that arrive before the relay runs send a mail each, and each mail replaces the token before it. There is no limit on requests.',
 '**Registration still tells.** `POST /users` answers "email is taken" with a 409, so a stranger can ask there. The new endpoint does not make this worse, but it does not make the addresses secret either.',
 '**Time may tell.** A request that is accepted writes to the database, and the others do not. We compared the answers, not how long they take.',
 '**Old servers do not know the new event.** An old server that shares the database cannot read it, and its relay stops there. Update every server before the first request.'),
@@ -670,7 +674,7 @@ cover=f'''<section id="cover"><p class="kick">A learning guide</p><div class="ti
 <div class="two"><div><h2>Who it is for</h2>{P('You can read Go and have written a small web API. You do not need to know clean architecture or domain-driven design.')}</div>
 <div><h2>What you need</h2>{P('The repository `clean-architecture-learn`, Go 1.25 or later, and Docker for the Postgres parts.')}</div></div>
 <h2>How to use it</h2>{P('Read part 1 in order with the code open. The chapters of part 2 build on it, but not on each other. **Break it** boxes ask you to damage the code and watch a test fail. Undo each change with `git restore .`, which discards all your uncommitted edits. Answers to the questions are in the last chapter.')}
-<div class="two"><div><h2>Part 1: The application</h2>{toc(1,13)}</div><div><h2>Part 2: Worked examples</h2>{toc(14,21)}<h2>At the end</h2>{toc(22,22)}</div></div><p class="ver">Describes the code at commit {FEATURE}.</p></section>'''
+<div class="two"><div><h2>Part 1: The application</h2>{toc(1,13)}</div><div><h2>Part 2: Worked examples</h2>{toc(14,21)}<h2>At the end</h2>{toc(22,22)}</div></div><p class="ver">Describes the code at commit {LATEST}.</p></section>'''
 css=(HERE/'style.css').read_text()
 open(OUT/'guide.html','w').write(f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Clean architecture in Go: a learning guide</title><style>{css}</style></head><body>{cover}{"".join(B)}</body></html>')
 print(len(chs),'chapters',fn[0],'figures',len(qs),'questions')

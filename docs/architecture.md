@@ -44,7 +44,7 @@ Other names you may meet for the same things:
 
 Anyone may call `POST /confirmation-mails` with any address. The domain refuses a new mail while the last token works, so normally an address gets at most one mail in five minutes. What remains open:
 
-- **Many requests at once.** A request does not change the user. It leaves an event, and the token is only replaced when the event is delivered, up to a second later, or later still if mail is held up. Each request that arrives before that sends a mail of its own. To allow only one, the user would have to store when they last asked, which needs a new column.
+- **Many requests at once.** A request does not change the user. It leaves an event, and the token is only replaced when the event is delivered, up to a second later, or later still if mail is held up. Each request that arrives before that sends a mail of its own. This includes a request made before the first mail is sent. To allow only one, the user would have to store when they last asked, which needs a new column.
 - **Mail that nobody asked for.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Each new mail replaces the token before it. A stranger normally cannot replace a token that still works, but the mails of several requests at once do: only the newest one counts. The stranger never sees a token.
 - **Time.** The answer has the same status and body for every well-formed address, but only an accepted request writes to the database. The time to answer may therefore show that an address is registered and waiting. This was not measured.
 - **Registration tells anyway.** `POST /users` answers 409 "email is taken" for a registered address.
