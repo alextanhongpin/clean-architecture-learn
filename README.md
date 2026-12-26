@@ -58,6 +58,7 @@ Each code directory has a README that lists its interface, invariants and side e
 
 - cmd: [./cmd/README.md](./cmd/README.md) - Programs. `cmd/server` connects every layer.
 - internal: [./internal/README.md](./internal/README.md) - The layers: domain, use cases, adapters and controllers.
+- docs/guide/examples: [./docs/guide/examples/README.md](./docs/guide/examples/README.md) - Small programs for the learning guide. The server does not use them.
 
 ### Global invariants
 
@@ -77,7 +78,7 @@ Each code directory has a README that lists its interface, invariants and side e
 
 | Topic | Contents |
 | --- | --- |
-| [Learning guide](docs/guide/README.md) | A PDF with diagrams and exercises. Start here if clean architecture is new to you |
+| [Learning guide](docs/guide/README.md) | A PDF with diagrams, exercises and [worked examples](docs/guide/examples/README.md). Start here if clean architecture is new to you |
 | [Architecture](docs/architecture.md) | When to use it, layers, Go features, packages, mapping |
 | [Domain](docs/domain.md) | Entities, aggregates, value objects, domain services |
 | [Use cases](docs/usecase.md) | Transactions, interfaces, events, transaction scripts |

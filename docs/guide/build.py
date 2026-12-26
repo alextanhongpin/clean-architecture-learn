@@ -1,5 +1,6 @@
-"""Writes build/guide.html. Stops if a code excerpt no longer matches the repository."""
-import re,sys,pathlib,json
+"""Writes build/guide.html. Stops if a code excerpt no longer matches the repository
+or the patch, or if the patch no longer applies."""
+import re,sys,pathlib,json,subprocess
 from fig import *
 HERE=pathlib.Path(__file__).resolve().parent
 R=HERE.parents[1]
@@ -8,12 +9,28 @@ pages=json.loads((OUT/'pages.json').read_text()) if (OUT/'pages.json').exists() 
 def I(s): return re.sub(r'`([^`]+)`',lambda m:f'<code>{e(m[1])}</code>',re.sub(r'\*\*(.+?)\*\*',r'<b>\1</b>',s))
 def P(*s): return ''.join(f'<p>{I(x)}</p>' for x in s)
 def UL(*s,t='ul'): return f'<{t}>'+''.join(f'<li>{I(x)}</li>' for x in s)+f'</{t}>'
-def code(src,f,note=''):
+PATCH='docs/guide/examples/new-confirmation-mail.patch'
+def patched():
+    """The lines that the patch leaves in each file, as far as it shows them."""
+    files={}; now=None
+    for l in open(R/PATCH):
+        if l.startswith('+++ b/'): now=files.setdefault(l[6:].strip(),[])
+        elif l.startswith('@@'): now.append('@@')  # Lines around it do not follow each other.
+        elif l[0] in ' +' and not l.startswith('+++'): now.append(l[1:])
+    return files
+def check(src,f,lines):
+    """Stops unless src is in lines, in the same order. '...' stands for lines left out."""
+    have=[l.strip() for l in lines if l.strip()]; at=0
+    for part in re.split(r'^\s*\.\.\.\s*$',src,flags=re.M):
+        want=[l.strip() for l in part.split('\n') if l.strip()]
+        while have[at:at+len(want)]!=want:
+            at+=1
+            if at>len(have): sys.exit(f'NOT IN {f}:\n{part}')
+        at+=len(want)
+def pcode(src,f): return code(src,f,'from the patch',patched().get(f) or sys.exit(f'NOT IN THE PATCH: {f}'))
+def code(src,f,note='',lines=None):
     src=src.strip('\n')
-    if f:
-        have={l.strip() for l in open(R/f)}
-        for l in src.split('\n'):
-            if l.strip() and l.strip()!='...' and l.strip() not in have: sys.exit(f'NOT IN {f}: {l}')
+    if f: check(src,f,lines or open(R/f))
     def hl(l):
         m=re.search(r'(//|--).*$',l); c=''
         if m: c=f'<i>{e(m[0])}</i>'; l=l[:m.start()]
@@ -297,28 +314,373 @@ T(['Claim','Result','What is still open'],[
 ['Storage can be replaced',part,'It worked, but the contract had to become stricter'],
 ['A transaction can safely run again',ok,'–'],
 ['The database decides what is unique',ok,'With Postgres. The in-memory adapter checks first'],
-['No update is lost',ok,'By the version check. Row locks are not tested'],
+['No update is lost',ok,'By the version check. Only the example in chapter 16 uses row locks'],
 ['No event is lost',ok,'With Postgres, if killed before delivery. A crash of Postgres itself is not tested'],
 ['Repeated events do no harm',ok,'Four documented cases still send a second mail'],
 ['Lists sort and page in the query',ok,'Filtering is not tested'],
 ['Features stay apart',ok,'For imports. One call at run time remains, through `cmd/server`']],widths=(36,13,51)),
 '<h2>When to use these layers</h2>',
 '<div class="two"><div><h3>Worth it when</h3>'+UL('rules are complex, or mixed up with SQL and HTTP','several entry points share the same rules','you need to test rules without a database')+'</div><div><h3>Skip it when</h3>'+UL('the program mostly stores and shows data','it is an admin screen or a bulk edit','there is only one simple case so far')+'</div></div>',
-P('Layers cost files, types and indirection. Start simple, and add a layer when the rules need one. The outbox and the version check are useful without the rest.'),
+P('Layers cost files, types and indirection. Start simple, and add a layer when the rules need one: chapter 21 shows the signs. The outbox and the version check are useful without the rest.'),
 '<h2>Read the code in this order</h2>',
 UL('`internal/domain/accounts/user.go`: the rules','`internal/usecase/accounts/account.go`: the steps, and the interfaces they need','`internal/adapter/postgres/accounts.go`: the version check and the translation of errors','`internal/controller/http.go`: HTTP in and out','`internal/usecase/notifications/notification.go`: one mail per event','`cmd/server/main.go`: how it all fits together',t='ol'),
 P('Then read `docs/architecture.md`, and the short decision records in `docs/adr` for the reasons.')))
+# ---------- Part 2
+EX='docs/guide/examples/'
+def count(*files): return sum(1 for f in files for l in open(R/EX/f) if l.strip())
 # ---------- 14
+before=['returns/before/handler.go']; after=['returns/order.go','returns/usecase/return.go','returns/postgres/orders.go','returns/controller/http.go']
+b=text(120,16,'One function, in the order it runs',12.5,INK,weight=600)+text(520,16,'The same work in four packages',12.5,INK,weight=600)
+b+=f'<rect x="8" y="28" width="224" height="244" rx="5" fill="none" stroke="#46505C" stroke-width="1.2"/>'
+R4={'controller':(36,'controller','HTTP in and out'),'usecase':(98,'usecase','the order of the steps'),'domain':(160,'returns','the rule'),'adapter':(222,'postgres','SQL')}
+for l,(y,t,s) in R4.items(): b+=box(400,y,240,46,t,l,s)
+for k,(t,l) in enumerate([('read the JSON','controller'),('SELECT the order','adapter'),('delivered? returned? 30 days?','domain'),('UPDATE the order','adapter'),('send the mail','usecase'),('choose a status code','controller')]):
+    y=36+k*39; b+=box(16,y,208,33,t,l,mono=False,size=11.5)+line(235,y+16,397,R4[l][0]+23)
+B.append(CH('Before and after: one handler',
+P('The chapters of this part are small programs of their own, in `docs/guide/examples`. Each teaches one new thing. In every example, the directory itself is the domain package, and its subdirectories are the other layers. Run them all with `go test ./docs/guide/examples/...`.'),
+P('The first feature: a shop takes an order back within 30 days of delivery, and mails a return label. Here it is written twice. Both versions pass the same HTTP test.'),
+FIG(svg(660,280,b,'One handler split into four packages'),'The colours show which layer each step belongs to. On the left, the rule can only be reached through a request and a query. On the right, a test can call it directly.'),
+code('''	if time.Since(delivered.Time) > 30*24*time.Hour {
+		http.Error(w, "expired: order was delivered more than 30 days ago", http.StatusGone)
+		return
+	}''',EX+'returns/before/handler.go','the rule in the handler'),
+code('''	case now.Sub(o.state.DeliveredAt) > ReturnWithin:
+		return ErrTooLate
+	}
+	o.state.ReturnedAt = now
+	return nil''',EX+'returns/order.go','the rule in the domain'),
+'<h2>What a test of the 30 days needs</h2>',
+T(['','One handler','In layers'],[
+['Set-up','Postgres, a table, a row, an HTTP request and a mail function','An `Order` and a time'],
+['Clock','The real one. The test can only check a minute before and a minute after the limit','An argument. The test checks exactly 30 days, and one nanosecond more'],
+['Without a database','Skipped','Runs']],widths=(18,42,40)),
+BREAK('In `returns/order.go`, change `> ReturnWithin` to `>= ReturnWithin`. Then undo it, and make the same mistake in `returns/before/handler.go`.','the first change fails `TestReturn/at_the_limit`. After the second, **every test still passes**, also with Postgres.'),
+'<h2>What the split costs</h2>',
+T(['','One handler','In layers'],[
+['Files and packages',str(len(before)),str(len(after))],
+['Lines that are not empty',str(count(*before)),str(count(*after))],
+['Interfaces','0','3: `Store`, `Mailer`, `Returns`'],
+['To read one request','Top to bottom','Four files, and the code that connects them']],widths=(34,26,40)),
+P('For one rule and one caller, the handler is a fair choice. The split pays when rules are added, or when a second caller needs them.'),
+P('**The split does not repair the design.** If the mail system is down, both versions have already saved the return, the label is lost, and a second try answers "already returned". The shared test shows it for both. The cure is the outbox of chapter 7, and it would help the handler just as much.'),
+Q('Your team has 40 handlers like the first version. Would you split them all?','No. Split the ones with rules that change or that are hard to test, and do it when you work on them anyway. A handler that only reads and writes gains nothing: see chapter 21.')))
+# ---------- 15
+def slots(x,y,n,new=0):
+    """Ten places for items. New items are dashed, and those over the limit are red."""
+    o=''
+    for i in range(max(10,n+new)):
+        f,s=C['domain'] if i<n else C['bad'] if i>=10 else ('#FFF6E3',C['domain'][1]) if i<n+new else ('#FFFFFF','#8FA3BA')
+        o+=f'<rect x="{x+i*24}" y="{y}" width="20" height="24" rx="3" fill="{f}" stroke="{s}"{" stroke-dasharray=\"3 2\"" if n<=i<n+new else ""}/>'
+    return o+line(x+238,y-7,x+238,y+31,'r',True,False)
+o5=text(8,16,'A caller changes the lines itself',12.5,RED,'start',600)
+o5+=box(8,28,150,44,'Line: cups','domain','6 items, at most 10? Yes',size=11.5)+box(8,82,150,44,'Line: spoons','domain','6 items, at most 10? Yes',size=11.5)
+o5+=line(161,50,205,70)+line(161,104,205,84)+text(228,81,'6 + 6',12.5,INK,weight=600)+line(252,77,284,77)
+o5+=slots(290,64,6,6)+text(290,50,'the order holds 12',11.5,RED,'start')+text(528,50,'limit',11.5,RED)
+o5+=text(8,160,'The caller asks the order',12.5,GREEN,'start',600)
+o5+=box(8,172,150,44,'AddLine(spoons, 4)','domain','6 + 4: allowed',size=11.5)+line(161,194,282,194,'g')+slots(290,182,6,4)
+o5+=box(8,226,150,44,'AddLine(spoons, 5)','domain','6 + 5: ErrTooManyItems',size=11.5)+line(161,248,262,248,'r')+cross(272,248)+slots(290,236,6)+text(540,252,'nothing changes',11.5,RED,'start')
+B.append(CH('An order and its lines',
+P('An order in a shop holds at most 10 items over all its lines, uses one currency, and cannot change after it is placed. A line cannot check any of that, because it knows only itself. So the rules need an object that sees all lines.'),
+FIG(svg(660,276,o5,'Two valid lines make an invalid order, unless they are added through the order'),'Each square is one item, and the dashed ones are new. Each line is fine alone, and the order still breaks its limit. Only the order can count.'),
+P('`Order` is the **root** of an aggregate: the lines are part of it, and other packages reach them only through its methods.'),
+code('''func (o *Order) AddLine(product string, quantity int, price Money) error {
+	if o.placed {
+		return ErrPlaced
+	}
+	if quantity < 1 {
+		return ErrQuantity
+	}
+	if quantity > MaxItems-o.Items() {
+		return ErrTooManyItems
+	}
+	total, err := o.total.Add(price.Times(quantity))
+	if err != nil {
+		return err
+	}
+	o.lines = append(o.lines, Line{product, quantity, price})
+	o.total = total
+	return nil
+}''',EX+'orders/order.go'),
+UL('**All checks come before the first change.** A refused line leaves the order as it was, and the test checks that.',
+'**There is one door.** With a second way to add lines, each rule would have to be written twice.',
+'**Storage follows the same border.** The order and its lines are loaded and saved together, in one transaction. This example leaves storage out.'),
+'<h2>Money is a value, not a number</h2>',
+P('An amount without a currency is only half of the information. `Money` keeps both, and its fields are unexported, so nobody can change one alone. The rule about mixing currencies lives in the type, and `AddLine` gets it for free.'),
+code('''func (m Money) Add(other Money) (Money, error) {
+	if m.currency != other.currency {
+		return Money{}, ErrCurrency
+	}
+	return Money{m.cents + other.cents, m.currency}, nil
+}''',EX+'orders/money.go'),
+P('It counts whole cents. A `float64` cannot hold most decimal fractions exactly: with two variables of 0.1 and 0.2, Go says that their sum is not equal to 0.3. `TestFloatsAreNotExact` shows it.'),
+'<h2>The copy that keeps the door shut</h2>',
+P('`Lines` returns `slices.Clone(o.lines)`. A Go slice points at shared memory, so without the copy, a caller could write into the order and pass by every rule.'),
+BREAK('In `Lines` in `orders/order.go`, return `o.lines` instead of the copy, and remove the `slices` import. Run `go test ./docs/guide/examples/orders`.','`TestLinesReturnsACopy` fails with "a caller changed the order to 12 items, want 6".'),
+Q('The order belongs to a customer. Should `Order` hold the whole `Customer`, or only an ID?','Only the ID. No rule of the order needs the customer, and a customer changes on their own, for example when they move. An aggregate holds what its rules need and no more. Otherwise two orders of one customer could not be saved at the same time.')))
+# ---------- 16
+wl=[(100,'Transfer 1','80 to Bob','usecase',112),(330,"Ann's row",'in Postgres','adapter',112),(560,'Transfer 2','80 to Cem','usecase',112)]
+w1=seq(wl,[('msg',0,1,'load: 100'),('msg',2,1,'load: 100'),('self',0,'100 − 80 = 20'),('self',2,'100 − 80 = 20'),('msg',0,1,'save 20, Bob gets 80, commit'),('msg',2,1,'save 20, Cem gets 80, commit'),('self',1,'Ann 20 + Bob 80 + Cem 80 = 180','bad')],'Two transfers without a lock create money',step=24)
+w2=seq(wl,[('msg',0,1,'load and lock: 100'),('msg',2,1,'load and lock: must wait'),('msg',0,1,'save 20, Bob gets 80, commit'),('msg',1,2,'the lock is free: 20',1),('self',2,'20 < 80: ErrNotEnoughBalance'),('self',1,'Ann 20 + Bob 80 + Cem 0 = 100','adapter')],'The lock makes the second transfer wait',step=24)
+B.append(CH('A transfer between two wallets',
+P('Moving money changes two wallets. Each is an aggregate of its own, and the rule belongs to neither. So it is a plain function that takes both:'),
+code('''func Transfer(from, to *Wallet, amount Cents) error {
+	if amount <= 0 {
+		return ErrAmount
+	}
+	if from.state.ID == to.state.ID {
+		return ErrSameWallet
+	}
+	if from.state.Balance < amount {
+		return ErrNotEnoughBalance
+	}
+	from.state.Balance -= amount
+	to.state.Balance += amount
+	return nil
+}''',EX+'wallets/wallet.go'),
+P('It needs no database and no fake to test. The use case loads both wallets, calls it, and saves both **in one transaction**. The usual advice is to change one aggregate per transaction and tell others with an event. Here that would leave a moment in which the money is in neither wallet. When a rule cannot bear that moment, one transaction is the simpler answer.'),
+'<h2>What goes wrong when two transfers run at once</h2>',
+FIG(w1,'Ann has 100 and the others have nothing. Both transfers are correct on what they loaded, and 80 appears from nowhere.'),
+P('The rule was checked twice, and passed twice, on a balance that was already old. A constraint `CHECK (balance >= 0)` does not help either: 20 is a fine balance.'),
+'<h2>Lock what the rule depends on</h2>',
+FIG(w2,'The second transfer waits, then loads the balance that the first one left. The rule now sees the truth.'),
+code('''		SELECT id, balance
+		FROM wallets
+		WHERE id IN ($1, $2)
+		ORDER BY id
+		FOR UPDATE`, a, b)''',EX+'wallets/postgres/wallets.go','LockWallets'),
+P('`FOR UPDATE` locks the rows until the transaction ends. The use case does not know about SQL, but its interface says what it relies on: until the transaction ends, no other one can load these wallets through `LockWallets`.'),
+P('**Why sort?** If one transfer locks Ann and then wants Bob, while another locks Bob and then wants Ann, both would wait forever. That is a **deadlock**. Postgres notices it and stops one with error 40P01, which `TestLockingInOppositeOrderDeadlocks` shows. If everybody locks in the same order, it cannot happen.'),
+T(['','Version check (chapter 6)','Row lock (here)'],[
+['The second request','Runs again on fresh data','Waits, then runs once'],
+['It can fail because','It lost too many times in a row','Locks are taken in different orders'],
+['Good when','Conflicts are rare','Many requests change the same row']],widths=(24,38,38)),
+BREAK('In `LockWallets`, remove `FOR UPDATE` (keep the backtick). Run the test `TestSecondTransferWaitsForFirst`.','it fails: the second transfer succeeds, and Ann, Bob and Cem have 20, 80 and 80. `TestOppositeTransfers` fails too.',True),
+Q('The transfer also has to send Ann a receipt by mail. Where does that go?','Not in the transaction: the rows would stay locked while the mail system answers, and a rollback cannot take a mail back. Save an event in the same transaction and send the mail from the outbox, as in chapter 7.')))
+# ---------- 17
+r7=''
+for d in range(8,16): r7+=text(178+(d-8)*60,16,f'{d} Mar',11.5,MUTE)+f'<line x1="{178+(d-8)*60}" y1="24" x2="{178+(d-8)*60}" y2="196" stroke="#D5DBE2"/>'
+def stay(y,a,z,label,layer,note,ok):
+    x=178+(a-8)*60; bg,fg=C[layer]
+    return text(8,y+16,label,12,INK,'start',600)+f'<rect x="{x+1}" y="{y}" width="{(z-a)*60-2}" height="24" rx="4" fill="{bg}" stroke="{fg}"/>'+text(x+(z-a)*30,y+16.5,note,11.5,fg,weight=600)
+r7+=stay(32,10,13,'Ann, stored','adapter','10 to 13 March',1)
+r7+=f'<rect x="298" y="60" width="180" height="136" fill="#D3F0E0" opacity=".35"/>'
+r7+=stay(70,12,15,'Bob','bad','shares one night',0)+stay(102,9,14,'Cem','bad','shares all three',0)+stay(134,13,14,'Dan','ext','fits',1)+stay(166,8,10,'Eva','ext','fits',1)
+c7=[(100,'Ann','','usecase',100),(330,'bookings','in Postgres','adapter',110),(560,'Bob','','usecase',100)]
+s7=seq(c7,[('msg',0,1,'room 7 free from 10 to 13?'),('msg',1,0,'yes',1),('msg',2,1,'room 7 free from 10 to 13?'),('msg',1,2,'yes',1),('msg',0,1,'INSERT, commit'),('msg',2,1,'INSERT, commit'),('self',1,'two bookings for one bed','bad')],'Checking first and inserting second books twice',step=24)
+B.append(CH('Two guests, one room',
+P('A room can be booked once per night. Chapter 6 let the database decide that an email is used only once. Here equality is not enough: two stays may differ in every date and still collide.'),
+FIG(svg(660,200,r7,'Which stays overlap with a stored booking'),"The question is whether two stays share a night. Dan arrives on the day that Ann leaves, and that is fine: the day of departure is not part of the stay."),
+'<h2>Asking first does not work</h2>',
+FIG(s7,'Both ask before either has saved. Both get an honest answer, and both act on it. `TestCheckingFirstBooksTwice` runs exactly this.'),
+P('A row lock, as in the last chapter, does not help: there is no row yet that both could lock. But Postgres can hold the rule itself. An **exclusion constraint** refuses a row if it clashes with a stored one. The operator `&&` means "overlaps".'),
+code('''    CONSTRAINT bookings_no_overlap EXCLUDE USING gist (
+        int4range(room, room, '[]') WITH &&, -- the same room
+        nights WITH &&                       -- and a shared night
+    )''',EX+'rooms/postgres/schema.sql'),
+P('The room is written as a range of one number, so that this works without an extension. The rule is still a business rule. Only its place is new: the domain checks what one booking can know, that a stay has at least one night, and the database checks what needs all bookings.'),
+'<h2>The adapter translates the answer</h2>',
+code('''		INSERT INTO bookings (id, room, nights)
+		VALUES ($1, $2, daterange($3, $4, '[)'))
+		ON CONFLICT ON CONSTRAINT bookings_no_overlap DO NOTHING`,
+...
+	if inserted == 0 {
+		return rooms.ErrRoomTaken
+	}''',EX+'rooms/postgres/bookings.go','CreateBooking, shortened'),
+P('No row inserted means that the room is taken. The use case gets `ErrRoomTaken`, a conflict, and never learns how it was found out. In a test, 20 guests ask for one room at the same time: 1 gets it and 19 are told that it is taken.'),
+P('**Why not a plain `INSERT`, and translate its error?** That is what chapter 6 does for emails, and our first version did it here too. But with an exclusion constraint, two plain inserts can end up waiting for each other. Under load, some requests failed with "deadlock detected" and not with a clear answer. `ON CONFLICT` avoided it in our tests. We only found out by running many requests at once.'),
+BREAK('In `CreateBooking`, remove the line with `ON CONFLICT`, but keep its last two characters after the line above it. Run the tests in `rooms/postgres`.','`TestBookingsMustNotOverlap` and `TestConcurrentBookings` fail. The violation now arrives as an error that nobody translates, and a client would get a 500.',True),
+Q('Should the booking page still show which rooms are free?','Yes. It helps the guest to choose. It is a hint that may be out of date a second later, and the constraint makes the decision.')))
+# ---------- 18
+p8=box(8,62,150,56,'Pending','domain','saved before the call',mono=False,size=13)+box(490,8,162,50,'Paid','domain','the customer was charged',mono=False,size=13)+box(490,122,162,50,'Declined','domain','never charged',mono=False,size=13)
+p8+=line(160,78,487,36)+text(308,40,'answer: paid',11.5)+line(160,102,487,146)+text(308,150,'answer: declined',11.5)
+p8+=path('M60 60C60 18 112 18 112 58','r')+text(88,18,'no answer: ask again, same key',11.5,RED)
+p8+=line(571,61,571,119,'r',True,False)+cross(571,90)+text(560,94,'never',11.5,RED,'end')
+c8=[(80,'Checkout','','usecase',100),(290,'Store','','adapter',100),(560,'Provider','','ext',100)]
+s8b=seq(c8,[('msg',0,1,'StartPayment: pending, key K1'),('msg',0,2,'Charge(K1, 5.00)'),('self',2,'charges 5.00, remembers K1'),('msg',2,0,'the answer is lost',1),('self',0,'outcome unknown: stay pending','bad'),('msg',0,1,'later: which are pending?'),('msg',1,0,'the payment with K1',1),('msg',0,2,'Charge(K1, 5.00)'),('self',2,'knows K1: no new charge'),('msg',2,0,'paid',1),('msg',0,1,'SavePayment: paid')],'A lost answer and a second request with the same key',step=24)
+B.append(CH('Paying through a provider',
+P('A payment provider is another company on the other end of a network. It can charge the customer and still leave you without an answer. Then "it failed" is a guess, and trying again may charge twice.'),
+FIG(svg(660,178,p8,'States of a payment'),'`Pending` is not a failure. It says that we do not know, and that somebody has to ask. The two outcomes never change into each other.'),
+'<h2>Ask again, with the same key</h2>',
+FIG(s8b,'The customer is charged once, although `Charge` runs twice.'),
+P('An **idempotency key** makes this work. It is a name for the payment, made up before the first call and sent with every attempt. A provider that supports keys returns the first outcome when it sees one again. If yours does not, look for a way to ask about a payment before you repeat it.'),
+code('''	// Save first: if we stop during the call, a record of it is left.
+	payment, err = c.store.StartPayment(ctx, payment)''',EX+'payments/usecase/checkout.go','Pay'),
+code('''	outcome, err := c.provider.Charge(ctx, row.ID, row.Cents)
+	if err != nil {
+		return payments.Pending, fmt.Errorf("outcome of payment %s is unknown: %w", row.ID, err)
+	}
+	if err := payment.Settle(outcome); err != nil {
+		return payments.Pending, err
+	}
+	if err := c.store.SavePayment(ctx, payment); err != nil {''',EX+'payments/usecase/checkout.go','settle, which Pay and Resume share'),
+'<h2>Why the call is not in a transaction</h2>',
+P('Put the call inside a transaction, and two things go wrong. The transaction, with its locks, stays open for as long as the provider needs. And a rollback removes your record of the payment, but not the charge. So the interface has no transaction at all. Each method of `Store` is one, and the call sits between two of them:'),
+T(['It stops','What is left','What `Resume` does'],[
+['Before the call','A pending payment, no charge','Charges for the first time'],
+['During the call, or before the outcome is saved','A pending payment, perhaps a charge','Sends the same key and learns the outcome'],
+['After the outcome is saved','A paid or declined payment','Nothing']],widths=(36,30,34)),
+P('An order has at most one payment here. So if the customer clicks twice, `StartPayment` returns the first one, with the first key. A test starts 20 payments for one order at once, and the customer is charged once.'),
+P('**What the example does not show.** The provider is a stand-in that keeps its promise about keys. The store is in memory, so no test kills a process. In a real shop, something must call `Resume` regularly, and a declined customer will want to try another card.'),
+BREAK('In `settle` in `payments/usecase/checkout.go`, replace `row.ID` in the call of `Charge` with `payments.PaymentID(rand.Text())`. Run `go test ./docs/guide/examples/payments/...`.','`TestLostReplyChargesOnce` fails with "the customer was charged [500 500], want 500 once".')))
+# ---------- 19
+def way(y,head,parts):
+    o=text(8,y,head,12.5,INK,'start',600)
+    for (x,w),(a,l,s) in zip([(8,138),(176,138),(480,172)],parts): o+=box(x,y+10,w,50,a,l,s,mono=False,size=11.5)
+    return o
+e9=way(18,'Over HTTP',[('POST /users','ext','one user as JSON'),('controller','controller','decodes, checks fields'),('409','ext','conflict: email is taken')])
+e9+=way(152,'From a file',[('users.csv','ext','one user per line'),('importusers/controller','controller','reads lines'),('line 5: conflict …','ext','and goes on with line 6')])
+e9+=line(148,53,173,53)+line(148,187,173,187)
+e9+=box(344,84,108,72,'Register','usecase',('returns','ErrEmailTaken'))
+e9+=line(316,58,352,82)+line(316,182,352,158)+line(440,82,477,58,dash=True)+line(440,158,477,182,dash=True)
+B.append(CH('A second way in',
+P('A partner sends a file with users, and somebody has to load it. The rules are the same as for the web API. This example is a command, `importusers`, that calls the **real** `Register` of this repository.'),
+FIG(svg(660,220,e9,'HTTP and a file use the same use case and turn its error into different answers'),'Both ways in call the same method and get the same error. Each says it in its own language. Solid arrows are calls, dashed arrows are results.'),
+T(['Unchanged','New'],[
+['`domain/accounts`: the rules about names and emails','`importusers/controller`: reads lines, reports refused ones'],
+['`usecase/accounts`: `Register`, with its transaction','`importusers/main.go`: arguments, exit code, connects the parts'],
+['`adapter/postgres`: the unique email, the outbox',''],
+['The mail: a server on the same database finds the events and sends it','']],widths=(50,50)),
+code('''		_, err = users.Register(ctx, fields[0], accounts.Email(fields[1]))
+		switch {
+		case err == nil:
+			registered++
+		case errors.Is(err, domain.ErrInvalid), errors.Is(err, domain.ErrConflict):
+			refused++
+			fmt.Fprintf(out, "line %d: %s\\n", line, strings.ReplaceAll(err.Error(), "\\n", "; "))
+		default:
+			return fmt.Errorf("line %d: %w", line, err)
+		}''',EX+'importusers/controller/csv.go'),
+P('The error kinds of chapter 10 do the work again. A broken rule concerns one line, so the import reports it and goes on. An error without a kind, such as a lost connection, concerns every line, so it stops.'),
+'<div class="keep"><h2>What the web controller had been doing</h2>',
+P('The HTTP controller refuses an empty name before the use case runs. The import does not check, and nothing bad happens, because the domain checks too. This is what a file with two bad lines and one repeated user prints:'),
+code('''line 2: invalid: email is malformed
+line 3: invalid: name is required; invalid: email is malformed
+line 5: conflict: email is taken
+2 registered, 3 refused''',None),'</div>',
+P('If a rule had lived in the HTTP controller only, the file would have been a way around it. **A second way in shows which rules were in the wrong place.** Access rules are different. They belong to each way in, and this command has none.'),
+'<h2>Run it</h2>',
+code('''make db                                                             # terminal 1
+export DATABASE_URL='<the URL it printed>'                          # terminals 2 and 3
+make run                                                            # terminal 2
+printf 'Ann,ann@example.com\\nBob,bob\\n' > /tmp/users.csv            # terminal 3
+go run ./docs/guide/examples/importusers /tmp/users.csv             # terminal 3''',None),
+P('The mail for Ann appears in terminal 2, from a server that knows nothing about the file.'),
+Q('The database goes away in the middle of a long file. The command stops with an error. Is it safe to run it again on the same file?','Yes. Each user is saved in a transaction of their own, so the lines before the failure are complete. The second run reports them as "email is taken" and registers the rest. A test imports one file twice.')))
+# ---------- 20
+PF='new-confirmation-mail.patch'
+def bar(x,w,t,on): f,g=C['domain'] if on else ('#FFFFFF','#8FA3BA'); return f'<rect x="{x}" y="70" width="{w}" height="26" rx="4" fill="{f}" stroke="{g}"{"" if on else " stroke-dasharray=\"4 3\""}/>'+text(x+w/2,87.5,t,11.5,g if on else MUTE,weight=600 if on else 400)
+t0=bar(80,180,'token 1 works: 5 minutes',1)+bar(260,150,'token 1 has expired',0)+bar(410,96,'token 2 works',1)+bar(530,122,'no such user',0)
+t0+=text(8,46,'Client',12,INK,'start',600)+text(8,87.5,'User',12,INK,'start',600)+text(8,150,'Rule',12,INK,'start',600)
+t0+=text(293,14,'the same user, over time',11.5,MUTE)+text(591,14,'unknown address',11.5,MUTE)
+for x,w,a,l in ((170,146,('ErrTokenStillValid','no mail'),'bad'),(330,156,('ConfirmationRequested','mail 2'),'domain'),(591,122,('ErrUserNotFound','no mail'),'bad')):
+    t0+=box(x-42,26,84,28,'202','ext',size=12)+line(x,55,x,68)+line(x,98,x,122)+box(x-w/2,124,w,42,a[0],l,a[1],size=11)
+t0+=path('M410 145C458 145 458 130 458 99')
+def grown(want):
+    """Lines that the patch adds to the files that want accepts, with their number."""
+    now=''; n={}
+    for l in open(R/PATCH):
+        if l.startswith('+++ b/'): now=l[6:].strip()
+        elif l.startswith('+') and want(now): n[now]=n.get(now,0)+1
+    return f'{sum(n.values())} in {len(n)} file'+('s' if len(n)!=1 else '') if n else '–'
+test=lambda f: f.endswith('_test.go') or 'storagetest' in f
+steps=[[n,*(grown(lambda f,d=d,t=t: f.startswith(d) and test(f)==t) for t in (False,True))] for n,d in (('1. Domain','internal/domain/'),('2. Use case','internal/usecase/accounts'),('3. Adapters','internal/adapter/'),('4. Controller','internal/controller/'),('5. cmd/server','cmd/server/'),('Notifications','internal/usecase/notifications'))]
+B.append(CH('Add a feature, layer by layer',
+P('Now change the application itself. Today a user whose token has expired is stuck: they cannot get another mail. The new feature is `POST /confirmation-mails` with an email address. It is not part of the application. It is a patch, so that you can read it, apply it and throw it away:'),
+code('''git apply docs/guide/examples/new-confirmation-mail.patch   # try it
+make test
+git restore .                                               # undo it''',None),
+'<h2>1. Domain: when is a new mail allowed?</h2>',
+FIG(svg(660,170,t0,'When a request for a new mail is accepted'),'Two requests for the same user, and one for an address that nobody registered. The rule treats them differently, and the client cannot tell: the answer is 202 each time.'),
+pcode('''func (u *User) RequestConfirmation(now time.Time) error {
+	if u.Confirmed() {
+		return ErrAlreadyConfirmed
+	}
+	if !u.tokenExpired(now) {
+		return ErrTokenStillValid
+	}
+	u.events = append(u.events, ConfirmationRequested{UserID: u.state.ID})
+	return nil
+}''','internal/domain/accounts/user.go'),
+P('Start here, with a test, and without thinking of HTTP. The second check is a business rule that is easy to forget: without it, a stranger could fill somebody\'s inbox. The limit is the one we have, so `ConfirmEmail` and the new method now share `tokenExpired`.'),
+P('The method sends nothing and creates no token. It records a new event, `ConfirmationRequested`, that holds only the user ID.'),
+'<h2>2. Use case: find, ask, save</h2>',
+pcode('''		user, err := store.UserByEmail(ctx, email)
+		if err != nil {
+			return err
+		}
+		if err := user.RequestConfirmation(a.now()); err != nil {
+			return err
+		}
+		return store.AppendEvents(ctx, user.TakeEvents()...)''','internal/usecase/accounts/account.go'),
+P('The use case needs a way to find a user by email, so `AccountStore` gets one more method, `UserByEmail`. From now on the compiler leads you: nothing that calls itself an `AccountStore` builds until it has the method.'),
+'<h2>3. Adapters: one test, two answers</h2>',
+P('Write the test once, in `adapter/storagetest`. It runs on both adapters, and says what "find by email" means: the whole user, `ErrUserNotFound` for an unknown address, and the right to update the user in the same transaction.'),
+pcode('''	return tx.loadUser(tx.sql.QueryRowContext(ctx, selectUser+`WHERE email = $1`, email))''','internal/adapter/postgres/accounts.go'),
+pcode('''	case accounts.ConfirmationRequested:
+		eventType, p.UserID = typeConfirmationRequested, e.UserID''','internal/adapter/postgres/outbox.go'),
+P('The second excerpt is easy to miss, because **the compiler does not ask for it**. Postgres stores events as text, and an unknown event is an error. The shared tests catch it with Postgres: they send the new event through the outbox of each adapter.'),
+'<h2>4. Controller: say the same to everybody</h2>',
+pcode('''	switch {
+	case errors.Is(err, accounts.ErrUserNotFound),
+		errors.Is(err, accounts.ErrAlreadyConfirmed),
+		errors.Is(err, accounts.ErrTokenStillValid):
+	case err != nil:
+		return confirmationMailResponse{}, err
+	}
+	return confirmationMailResponse{Message: "if this address waits for confirmation, a mail is on its way"}, nil''','internal/controller/http.go'),
+P('The use case tells the truth, because another caller, such as a support tool, may need it. The controller faces strangers, so it hides the reason. A failing database still gives a 500.'),
+'<h2>5. cmd/server: deliver the event</h2>',
+pcode('''		case accounts.ConfirmationRequested:
+			user = e.UserID
+			err = notifier.SendConfirmation(ctx, id, issue(account, e.UserID))''','cmd/server/main.go'),
+P('Notifications does not change at all. It already sends one mail per event, and this is a new event with a new ID. Forget these lines, and the event blocks the outbox: `TestNewMailAfterTokenExpired` fails with "unhandled event".'),
+'<h2>What it took</h2>',T(['Step','Lines added','Lines added to tests'],steps,widths=(34,33,33)),
+P('The rule is a small part of it. Most of the work is asking for the user in a new way, and saying the answer carefully. The domain can be finished and tested before anything else exists. Steps 2 and 3 go together, because the use case tests run on the in-memory adapter.'),
+'<h2>What the feature does not promise</h2>',
+UL('**Registration still tells.** `POST /users` answers "email is taken" with a 409, so a stranger can ask there. The new endpoint does not make this worse, but it does not make the addresses secret either.',
+'**Time may tell.** A request that is accepted writes to the database, and the others do not. We compared the answers, not how long they take.',
+'**Old servers do not know the new event.** An old server that shares the database cannot read it, and its relay stops there. Update every server before the first request.'),
+BREAK('Apply the patch. In `requestConfirmation` in `internal/controller/http.go`, remove the line with `accounts.ErrAlreadyConfirmed`. Run `make test`.','`TestConfirmationMailAnswersAreTheSame/already_confirmed` fails. The API now answers 409 and tells a stranger that the address is registered.'),
+Q('The token has expired, and the user clicks the button twice within half a second. How many mails do they get, and which token works?','Two mails, if both requests arrive before the relay runs. The request does not change the user, so the rule allows both, and each leaves an event. Only the token in the second mail works. A script could ask hundreds of times in that second, so a public service also needs a limit on requests. To allow one mail only, the domain would have to store when it was last asked, and the table would need a new column.')))
+# ---------- 21
+def trip(y,head,parts,w):
+    o=text(8,y,head,12.5,INK,'start',600); g=(644-len(parts)*w)/(len(parts)-1)
+    for i,(a,l,s) in enumerate(parts):
+        x=8+i*(w+g); o+=box(round(x),y+12,w,50,a,l,s,mono=False,size=11.5)
+        if i: o+=line(round(x-g+2),y+37,round(x-3),y+37)
+    return o
+n1=trip(18,'Transaction script',[('PUT /tags/1','ext','"last chance"'),('handler','cmd','"last chance"'),('UPDATE tags','ext','"last chance"')],108)
+n1+=trip(112,'In layers',[('PUT /tags/1','ext','"last chance"'),('controller','controller','"last chance"'),('use case','usecase','"last chance"'),('postgres','adapter','"last chance"'),('UPDATE tags','ext','"last chance"')],108)
+sl=['tags/script/tags.go']; ll=['tags/layered/tag.go','tags/layered/usecase/tags.go','tags/layered/postgres/tags.go','tags/layered/controller/http.go']
+B.append(CH('When not to do this',
+P('An admin wants a screen that lists the tags of a shop and renames them. There is no rule: what the admin types is stored. Here are both versions again, and again they pass the same test.'),
+FIG(svg(660,180,n1,'A name passes through every layer unchanged'),'Follow the value. The controller checks that there is a name. After that, no layer adds or decides anything. The domain is left out, because it holds no rule.'),
+code('''func (t *Tags) Rename(ctx context.Context, id int64, name string) error {
+	return t.store.RenameTag(ctx, id, name)
+}''',EX+'tags/layered/usecase/tags.go','the use case only passes it on'),
+P(f'The script has {count(*sl)} lines in one file. The layered version has {count(*ll)} in {len(ll)} files, and a new field has to be added in most of them. For that price you get nothing here, because there is no rule to test. A handler that runs one SQL statement is called a **transaction script**. For a screen like this, it is the better design.'),
+'<h2>Signs that it is time for a layer</h2>',
+P('Add one when something hurts, and add only the one that helps.'),
+T(['You notice','Add','Chapter'],[
+['A change is allowed or not, depending on what is stored','A domain type with a method','4 and 14'],
+['You want to test a rule, and need a database and a request for it','A domain package','14'],
+['A second program needs the same steps','A use case','19'],
+['One change has to write to several tables, or leave an event','A use case with a transaction','7 and 16'],
+['The SQL gets in the way of reading the steps','An adapter behind an interface','5']],widths=(54,33,13)),
+P('These steps are small, because the script is small. Going back is harder: nobody dares to remove a layer that others already import.'),
+Q('The admin now asks: "A tag that is used by a product on sale must not be renamed." Is that a reason for all four layers?','Not yet. It is one rule about stored data, and one caller. The `UPDATE` can carry it as a condition, with a clear message when no row changes. When the third rule of this kind arrives, or a second caller, move the rules into a domain type.')))
+# ---------- 22
 B.append(CH('Answers and terms','<h2>Answers</h2>','<ol class="ans">'+''.join(f'<li>{I(a)}</li>' for q,a in qs)+'</ol>','<h2>Terms</h2>',
-T(['Term','Meaning'],[['Adapter','Code that connects the application to a database, mail system or other outside system'],['Aggregate','An object, or a small group of them, that must stay consistent and changes together. Here: `User`'],['At least once','Every event is delivered, and sometimes more than once'],['Idempotent','Safe to repeat: the second time changes nothing'],['Lost update','Two changes start from the same data, and the second overwrites the first'],['Outbox','A table of events that still have to be delivered, saved together with the data'],['Port','Another name for the interface that a layer needs. Here: `AccountStore`, `Mailer`'],['Relay','The loop that delivers events from the outbox'],['Use case','One thing that a user wants to do, from start to end']],widths=(22,78))))
-toc='<ol class="toc">'+''.join(f'<li><a href="#c{i+1}">{e(t)}</a><span>{pages.get(str(i+1),"")}</span></li>' for i,t in enumerate(chs))+'</ol>'
-hero=[('cmd','cmd'),('controller','controller'),('usecase','usecase'),('domain','domain')]
+T(['Term','Meaning'],[['Adapter','Code that connects the application to a database, mail system or other outside system'],['Aggregate','An object, or a small group of them, that must stay consistent and changes together. Here: `User`, and `Order` with its lines'],['At least once','Every event is delivered, and sometimes more than once'],['Deadlock','Two transactions wait for each other, and neither can go on'],['Exclusion constraint','A Postgres rule that refuses a row if it clashes with a stored one, for example because dates overlap'],['Idempotency key','A name for one request, sent again with every repeat, so that the receiver acts once'],['Idempotent','Safe to repeat: the second time changes nothing'],['Lost update','Two changes start from the same data, and the second overwrites the first'],['Outbox','A table of events that still have to be delivered, saved together with the data'],['Port','Another name for the interface that a layer needs. Here: `AccountStore`, `Mailer`'],['Relay','The loop that delivers events from the outbox'],['Row lock','Stops other transactions from changing a row, or locking it, until the transaction ends'],['Transaction script','A function that handles one request with SQL, without layers'],['Use case','One thing that a user wants to do, from start to end'],['Value object','A value with its rules and no identity, such as `Money` or `Email`']],widths=(22,78))))
+def toc(a,b): return f'<ol class="toc" style="counter-reset:t {a-1}">'+''.join(f'<li><a href="#c{i}">{e(chs[i-1])}</a><span>{pages.get(str(i),"")}</span></li>' for i in range(a,b+1))+'</ol>'
+patch=subprocess.run(['git','apply','--check',PATCH],cwd=R,capture_output=True,text=True)
+if patch.returncode: sys.exit(f'THE PATCH DOES NOT APPLY:\n{patch.stderr}')
 cover=f'''<section id="cover"><p class="kick">A learning guide</p><div class="title">Clean architecture in Go</div>
-<p class="lead">Follow one small program from its business rules to a Postgres server that survives being killed, with a picture for each idea.</p>
+<p class="lead">Follow one small program from its business rules to a Postgres server that survives being killed, with a picture for each idea. Then see the same ideas at work in eight smaller examples.</p>
 <div class="two"><div><h2>Who it is for</h2>{P('You can read Go and have written a small web API. You do not need to know clean architecture or domain-driven design.')}</div>
 <div><h2>What you need</h2>{P('The repository `clean-architecture-learn`, Go 1.25 or later, and Docker for the Postgres parts.')}</div></div>
-<h2>How to use it</h2>{P('Read the chapters in order with the code open. **Break it** boxes ask you to damage the code and watch a test fail. Undo each change with `git restore .`, which discards all your uncommitted edits. Answers to the questions are in the last chapter.')}
-<h2>Contents</h2>{toc}<p class="ver">Describes the code at commit ab87c9e.</p></section>'''
+<h2>How to use it</h2>{P('Read part 1 in order with the code open. The chapters of part 2 build on it, but not on each other. **Break it** boxes ask you to damage the code and watch a test fail. Undo each change with `git restore .`, which discards all your uncommitted edits. Answers to the questions are in the last chapter.')}
+<div class="two"><div><h2>Part 1: The application</h2>{toc(1,13)}</div><div><h2>Part 2: Worked examples</h2>{toc(14,21)}<h2>At the end</h2>{toc(22,22)}</div></div><p class="ver">Describes the code at commit 5a59367. The examples of part 2 were added after it.</p></section>'''
 css=(HERE/'style.css').read_text()
 open(OUT/'guide.html','w').write(f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Clean architecture in Go: a learning guide</title><style>{css}</style></head><body>{cover}{"".join(B)}</body></html>')
 print(len(chs),'chapters',fn[0],'figures',len(qs),'questions')

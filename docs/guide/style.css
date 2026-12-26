@@ -13,5 +13,5 @@ aside{background:#FFF1EF;border-radius:6px;padding:8pt 11pt 5pt;margin:9pt 0 10p
 .two{display:grid;grid-template-columns:1fr 1fr;gap:18pt}
 #cover .kick{color:#5A6673;font-weight:600;margin:10pt 0 4pt}#cover .title{font:750 34pt/1.1 'Inter Display';letter-spacing:-.02em;margin-bottom:9pt}.lead{font-size:13pt;line-height:1.45;max-width:135mm;margin-bottom:12pt}
 .toc{list-style:none;padding:0;counter-reset:t}.toc li{display:flex;counter-increment:t;border-bottom:.6pt solid #D5DBE2;padding:3.2pt 0;margin:0}.toc li:before{content:counter(t);width:20pt;color:#5A6673}.toc a{color:inherit;text-decoration:none;flex:1}.ver{font-size:9pt;color:#5A6673;margin-top:9pt}
-.ans li{margin-bottom:6pt}
+.ans{padding-left:21pt}.ans li{margin-bottom:6pt}.keep{break-inside:avoid}
 .solid{background:#46505C;color:#fff}.open{border:1pt dashed #46505C;color:#1D2630}
