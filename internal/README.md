@@ -2,7 +2,8 @@
 
 ## Overview
 The application's layers. Go prevents other modules from importing them. This
-directory holds one file of its own, a test that enforces which package may import which.
+directory holds only two tests of its own. One enforces which package may import which, the
+other that use cases do not return aggregates.
 The domain and use case layers have one sub-package per feature: accounts and
 notifications. Features do not import each other. See [Architecture](../docs/architecture.md) for the reasoning.
 
@@ -16,3 +17,4 @@ notifications. Features do not import each other. See [Architecture](../docs/arc
 ## Verification
 - Run: `go test ./internal/...`. Tests that need Postgres are skipped unless `TEST_DATABASE_URL` is set.
 - Import rule only: `go test ./internal`. A new package, or a third-party import, must be added to `allowed`. `[dependency_test.go:allowed]`
+- A use case returns a value or a view, never an aggregate or its state. `[boundary_test.go:TestUseCasesKeepAggregates]`
