@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"example.com/book/domain"
 )
 
 // ReturnWithin is how long after delivery an order can be returned.

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/notifications"
+	"example.com/book/pgtest"
+	"example.com/book/signup/adapter/postgres"
+	"example.com/book/signup/domain/accounts"
+	"example.com/book/signup/domain/notifications"
 )
 
 func TestImportTwice(t *testing.T) {

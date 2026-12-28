@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/tags/layered/controller"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/tags/layered/postgres"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/tags/layered/usecase"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/tags/script"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
+	"example.com/book/pgtest"
+	"example.com/book/tags/layered/controller"
+	"example.com/book/tags/layered/postgres"
+	"example.com/book/tags/layered/usecase"
+	"example.com/book/tags/script"
 )
 
 func TestBothVersionsBehaveTheSame(t *testing.T) {

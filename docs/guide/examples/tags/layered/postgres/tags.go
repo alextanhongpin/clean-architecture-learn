@@ -6,8 +6,8 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/tags/layered"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/tags/layered/usecase"
+	"example.com/book/tags/layered"
+	"example.com/book/tags/layered/usecase"
 )
 
 var _ usecase.Store = (*DB)(nil)

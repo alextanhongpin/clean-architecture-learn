@@ -1,7 +1,7 @@
 // Command importusers registers the users in a CSV file, in the database that the
 // server uses. The running server then sends their confirmation mails.
 //
-//	DATABASE_URL=postgres://... go run ./docs/guide/examples/importusers users.csv
+//	DATABASE_URL=postgres://... go run ./signup/cmd/importusers users.csv
 package main
 
 import (
@@ -12,9 +12,9 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/importusers/controller"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres"
-	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
+	"example.com/book/signup/adapter/postgres"
+	"example.com/book/signup/cmd/importusers/controller"
+	accountsuc "example.com/book/signup/usecase/accounts"
 )
 
 func main() {

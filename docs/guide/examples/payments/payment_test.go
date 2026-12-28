@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/payments"
+	"example.com/book/payments"
 )
 
 func TestSettle(t *testing.T) {

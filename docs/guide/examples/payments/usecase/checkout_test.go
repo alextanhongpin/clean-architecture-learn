@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/payments"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/payments/memory"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/payments/usecase"
+	"example.com/book/payments"
+	"example.com/book/payments/memory"
+	"example.com/book/payments/usecase"
 )
 
 // provider stands in for the outside system. Like a real one, it remembers the

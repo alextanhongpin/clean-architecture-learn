@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/rooms"
+	"example.com/book/rooms"
 )
 
 func TestNewBooking(t *testing.T) {

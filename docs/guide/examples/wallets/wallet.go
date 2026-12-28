@@ -4,7 +4,7 @@ package wallets
 import (
 	"fmt"
 
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"example.com/book/domain"
 )
 
 var (

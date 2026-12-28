@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/payments"
+	"example.com/book/payments"
 )
 
 // Store keeps payments. Each method is a transaction of its own, so none is open

@@ -5,7 +5,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/returns"
+	"example.com/book/returns"
 )
 
 // Store keeps orders. Each method is a transaction of its own.

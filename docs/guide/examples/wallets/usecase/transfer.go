@@ -4,7 +4,7 @@ package usecase
 import (
 	"context"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/wallets"
+	"example.com/book/wallets"
 )
 
 // WalletStore is the storage that Transfers needs inside a transaction.

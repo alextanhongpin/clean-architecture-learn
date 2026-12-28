@@ -10,8 +10,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
+	"example.com/book/signup/domain"
+	"example.com/book/signup/domain/accounts"
 )
 
 // Accounts is what the import needs from the use case layer.

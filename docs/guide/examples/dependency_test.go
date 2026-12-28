@@ -10,55 +10,50 @@ import (
 	"testing"
 )
 
-const (
-	module = "github.com/alextanhongpin/clean-architecture-learn/"
-	here   = module + "docs/guide/examples/"
-)
+const here = "example.com/book/"
 
 // allowed lists what each package may import besides the standard library:
 // packages here by short name, all others by full path. In each example, the
-// directory itself is the domain layer.
+// directory itself is the domain layer. The signup program has its own test.
 var allowed = map[string][]string{
-	"orders": {module + "internal/domain"},
+	"orders": {},
 
-	"payments":         {module + "internal/domain"},
+	"payments":         {"domain"},
 	"payments/usecase": {"payments"},
 	"payments/memory":  {"payments", "payments/usecase"},
 
-	"returns":            {module + "internal/domain"},
+	"returns":            {"domain"},
 	"returns/usecase":    {"returns"},
 	"returns/postgres":   {"returns", "returns/usecase"},
-	"returns/controller": {module + "internal/domain"},
+	"returns/controller": {"domain"},
 	"returns/before":     {}, // One function without layers.
 
-	"rooms":          {module + "internal/domain"},
+	"rooms":          {"domain"},
 	"rooms/usecase":  {"rooms"},
 	"rooms/postgres": {"rooms", "rooms/usecase"},
 
 	"tags/script":             {}, // One file without layers.
-	"tags/layered":            {module + "internal/domain"},
+	"tags/layered":            {"domain"},
 	"tags/layered/usecase":    {"tags/layered"},
 	"tags/layered/postgres":   {"tags/layered", "tags/layered/usecase"},
-	"tags/layered/controller": {"tags/layered", module + "internal/domain"},
+	"tags/layered/controller": {"tags/layered", "domain"},
 
-	"wallets":          {module + "internal/domain"},
+	"wallets":          {"domain"},
 	"wallets/usecase":  {"wallets"},
 	"wallets/postgres": {"wallets", "wallets/usecase"},
 
-	// A second entry point to the use cases of the application. Like cmd/server,
-	// the program itself may import every layer.
-	"importusers/controller": {module + "internal/domain", module + "internal/domain/accounts"},
-	"importusers": {
-		"importusers/controller",
-		module + "internal/adapter/postgres",
-		module + "internal/usecase/accounts",
-	},
+	// Not layers: the shared error kinds, and a helper that only tests import.
+	"domain": {},
+	"pgtest": {"github.com/lib/pq"},
 }
 
 func TestDependencyRule(t *testing.T) {
 	err := filepath.WalkDir(".", func(dir string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() || dir == "." {
 			return err
+		}
+		if dir == "signup" {
+			return filepath.SkipDir
 		}
 		pkg, err := build.ImportDir(dir, 0)
 		if _, ok := err.(*build.NoGoError); ok {

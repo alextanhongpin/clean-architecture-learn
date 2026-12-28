@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/returns/before"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/returns/postgres"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
+	"example.com/book/pgtest"
+	"example.com/book/returns/before"
+	"example.com/book/returns/postgres"
 )
 
 // The handler reads the clock itself. So this test cannot check the limit, only a

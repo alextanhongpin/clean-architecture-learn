@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/orders"
+	"example.com/book/orders"
 )
 
 func TestAddLine(t *testing.T) {
@@ -25,7 +25,8 @@ func TestAddLine(t *testing.T) {
 			if err := order.AddLine("spoon", tt.quantity, tt.price); !errors.Is(err, tt.want) {
 				t.Fatalf("AddLine() = %v, want %v", err, tt.want)
 			}
-			if tt.want != nil && (order.Items() != 6 || len(order.Lines()) != 1 || order.Total() != money(t, 3000, "EUR")) {
+			unchanged := order.Items() == 6 && len(order.Lines()) == 1 && order.Total() == money(t, 3000, "EUR")
+			if tt.want != nil && !unchanged {
 				t.Errorf("a refused line changed the order: %+v", order)
 			}
 		})
@@ -47,7 +48,8 @@ func TestPlacedOrderDoesNotChange(t *testing.T) {
 	if err := order.Place(); err != nil {
 		t.Fatal(err)
 	}
-	if err := order.AddLine("spoon", 1, money(t, 250, "EUR")); !errors.Is(err, orders.ErrPlaced) {
+	err := order.AddLine("spoon", 1, money(t, 250, "EUR"))
+	if !errors.Is(err, orders.ErrPlaced) {
 		t.Errorf("AddLine() = %v, want %v", err, orders.ErrPlaced)
 	}
 	if err := order.Place(); !errors.Is(err, orders.ErrPlaced) {
@@ -90,7 +92,8 @@ func TestFloatsAreNotExact(t *testing.T) {
 	if a+b == 0.3 {
 		t.Error("0.1 + 0.2 == 0.3, so the comment on Money is wrong")
 	}
-	if sum, err := money(t, 10, "EUR").Add(money(t, 20, "EUR")); err != nil || sum != money(t, 30, "EUR") {
+	sum, err := money(t, 10, "EUR").Add(money(t, 20, "EUR"))
+	if err != nil || sum != money(t, 30, "EUR") {
 		t.Errorf("0.10 EUR + 0.20 EUR = %s, %v", sum, err)
 	}
 }

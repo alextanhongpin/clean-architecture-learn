@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/importusers/controller"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/memory"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain/accounts"
-	accountsuc "github.com/alextanhongpin/clean-architecture-learn/internal/usecase/accounts"
+	"example.com/book/signup/adapter/memory"
+	"example.com/book/signup/cmd/importusers/controller"
+	"example.com/book/signup/domain/accounts"
+	accountsuc "example.com/book/signup/usecase/accounts"
 )
 
 func TestImport(t *testing.T) {

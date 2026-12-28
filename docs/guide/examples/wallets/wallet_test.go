@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/wallets"
+	"example.com/book/wallets"
 )
 
 func TestTransfer(t *testing.T) {
