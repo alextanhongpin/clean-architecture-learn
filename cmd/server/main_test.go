@@ -90,16 +90,47 @@ func TestRegisterAndConfirm(t *testing.T) {
 	}
 }
 
+// A client that sends nothing more must not keep its connection.
+func TestSilentClientIsDisconnected(t *testing.T) {
+	const partOfBody = "POST /users HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n{"
+	const wholeRequest = "GET /users HTTP/1.1\r\nHost: localhost\r\n\r\n"
+	for name, sent := range map[string]string{"in a body": partOfBody, "after a request": wholeRequest} {
+		t.Run(name, func(t *testing.T) {
+			url, _ := startServerWith(t, config{readTimeout: 100 * time.Millisecond})
+			conn, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			if err := conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(conn, sent); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.Copy(io.Discard, conn); err != nil { // Ends when the server disconnects.
+				t.Errorf("the connection is still open after 4 seconds: %v", err)
+			}
+		})
+	}
+}
+
 // startServer runs the server on a free port until the test ends. It returns the
 // base URL and the mail output, which ends if the server runs for too long.
 func startServer(t *testing.T) (url string, mail io.Reader) {
 	t.Helper()
+	return startServerWith(t, config{})
+}
+
+func startServerWith(t *testing.T, cfg config) (url string, mail io.Reader) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	logs, logWriter := io.Pipe()
 	mailReader, mailWriter := io.Pipe()
+	cfg.addr, cfg.mailOut = "127.0.0.1:0", mailWriter
 	done := make(chan error, 1)
 	go func() {
-		err := run(ctx, slog.New(slog.NewJSONHandler(logWriter, nil)), config{addr: "127.0.0.1:0", mailOut: mailWriter})
+		err := run(ctx, slog.New(slog.NewJSONHandler(logWriter, nil)), cfg)
 		_ = logWriter.Close()
 		_ = mailWriter.Close()
 		done <- err
