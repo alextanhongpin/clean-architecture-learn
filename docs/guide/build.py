@@ -570,7 +570,7 @@ for x,w,a,l in ((170,146,('ErrTokenStillValid','no mail'),'bad'),(330,156,('Conf
     t0+=box(x-42,26,84,28,'202','ext',size=12)+line(x,55,x,68)+line(x,98,x,122)+box(x-w/2,124,w,42,a[0],l,a[1],size=11)
 t0+=path('M410 145C458 145 458 130 458 99')
 FEATURE='4c8cd75'
-LATEST='7b3245a' # The last commit that changed the application or the examples.
+LATEST='d6da708' # The last commit that changed the application or the examples.
 stat=subprocess.run(['git','show','--numstat','--format=',FEATURE],cwd=R,capture_output=True,text=True)
 if stat.returncode: sys.exit(f'THE COMMIT OF CHAPTER 20 IS NOT IN THE REPOSITORY:\n{stat.stderr}')
 stat=[l.split('\t') for l in stat.stdout.splitlines()]
@@ -632,12 +632,13 @@ P('Notifications does not change at all. It already sends one mail per event, an
 '<h2>What it took</h2>',T(['Step','Lines added','Lines added to tests'],steps,widths=(34,33,33)),
 P('The rule is a small part of it. Most of the work is asking for the user in a new way, and answering carefully. The domain can be finished and tested before anything else exists. Steps 2 and 3 go together, because the use case tests run on the in-memory adapter.'),
 '<h2>What the feature does not promise</h2>',
-UL('**Anyone can ask.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Requests that arrive before the relay runs send a mail each, and each mail replaces the token before it. There is no limit on requests.',
+UL('**Anyone can ask.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Each mail replaces the token before it.',
+'**The limit is per server.** Later, the controller also got a limit, in `limit.go`: one request a minute for an address, and 10 at once for a client. Each server counts for itself, in memory.',
 '**Registration still tells.** `POST /users` answers "email is taken" with a 409, so a stranger can ask there. The new endpoint does not make this worse, but it does not make the addresses secret either.',
 '**Time may tell.** A request that is accepted writes to the database, and the others do not. We compared the answers, not how long they take.',
 '**Old servers do not know the new event.** An old server that shares the database cannot read it, and its relay stops there. Update every server before the first request.'),
-BREAK('In `requestConfirmation` in `internal/controller/http.go`, remove the line with `accounts.ErrAlreadyConfirmed`. Run `make test`.','`TestConfirmationMailAnswersAreTheSame/already_confirmed` fails, and so does `TestNewMailAfterTokenExpired`. The API now answers 409 and tells a stranger that the address is registered.'),
-Q('The token has expired, and the user clicks the button twice within half a second. How many mails do they get, and which token works?','Two mails, if both requests arrive before the relay runs. The request does not change the user, so the rule allows both, and each leaves an event. Only the token in the second mail works. A script could ask hundreds of times in that second, so a public service also needs a limit on requests. To allow one mail only, the domain would have to store when it was last asked, and the table would need a new column.')))
+BREAK('In `requestConfirmation` in `internal/controller/http.go`, remove the line with `accounts.ErrAlreadyConfirmed`. Run `make test`.','`TestConfirmationMailAnswersAreTheSame/already_confirmed` fails, and so do `TestOneMailPerAddress` and `TestNewMailAfterTokenExpired`. The API now answers 409 and tells a stranger that the address is registered.'),
+Q('The token has expired, and the user clicks the button twice within half a second. How many mails do they get, and which token works?','One mail, and its token works. The second click gets a 429 from the limit in the controller. The rule alone would allow both, because a request does not change the user: each would leave an event and send a mail, and only the token in the second would work. That still happens if the clicks reach two servers. To rule it out, the domain would have to store when it was last asked, and the table would need a new column.')))
 # ---------- 21
 def trip(y,head,parts,w):
     o=text(8,y,head,12.5,INK,'start',600); g=(644-len(parts)*w)/(len(parts)-1)
