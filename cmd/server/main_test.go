@@ -57,6 +57,7 @@ func TestRunFailsWithoutDatabase(t *testing.T) {
 func TestRunServesOnceListeningIsLogged(t *testing.T) {
 	url, _ := startServer(t)
 	call(t, http.MethodGet, url+"/users", "", http.StatusOK, nil)
+	call(t, http.MethodGet, url+"/readyz", "", http.StatusOK, nil)
 }
 
 func TestRegisterAndConfirm(t *testing.T) {

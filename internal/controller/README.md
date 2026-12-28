@@ -11,8 +11,8 @@ case, and maps the result or error to a JSON response. Business rules belong in
 - `Accounts`: the use case methods the handlers need: `Register`,
   `RequestConfirmation`, `ConfirmEmail` and `ListUsers`. This package declares it as the consumer.
   `[http.go:Accounts]`
-- `New(accounts Accounts, logger *slog.Logger) http.Handler`: builds the
-  routes below. `[http.go:New]`
+- `New(accounts Accounts, ready func(context.Context) error, logger *slog.Logger) http.Handler`:
+  builds the routes below. `ready` checks what every request needs, such as the database. `[http.go:New]`
 
 | Route | Request | Success |
 | --- | --- | --- |
@@ -20,6 +20,8 @@ case, and maps the result or error to a JSON response. Business rules belong in
 | `GET /users` | `?limit=&cursor=`, both optional | 200 `{"users": [{"id", "name", "confirmed"}], "next"}` |
 | `POST /confirmation-mails` | `{"email"}` | 202 `{"message"}` |
 | `POST /confirmations` | `{"token"}` | 200 `{"confirmed": true}` |
+| `GET /livez` | | 200 `{"status": "ok"}` while the process runs |
+| `GET /readyz` | | 200 `{"status": "ok"}` if `ready` returns no error |
 
 Errors are `{"error"}`, plus `"fields"` when a required field is
 empty or a query parameter is malformed.
@@ -33,6 +35,7 @@ empty or a query parameter is malformed.
 | `domain.ErrConflict` | 409 |
 | `domain.ErrExpired` | 410 |
 | Too many requests to `POST /confirmation-mails`, with a `Retry-After` header in seconds | 429 |
+| `ready` fails or takes longer than 2 seconds. The reason is logged as a warning | 503 `not ready` |
 | Any other error | 500 `internal error` |
 
 ## Invariants

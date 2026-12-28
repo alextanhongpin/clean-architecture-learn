@@ -78,7 +78,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	account, deliver := connect(store, mail.New(cfg.mailOut), logger)
 
 	srv := &http.Server{
-		Handler:           controller.New(account, logger),
+		Handler:           controller.New(account, store.ping, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       cfg.readTimeout, // Also the limit for idle connections.
 	}
@@ -133,6 +133,7 @@ type storage struct {
 	users         accountsuc.UserLister
 	notifications notificationsuc.Store
 	relay         func(context.Context, handler) error
+	ping          func(context.Context) error // Whether the storage can be reached.
 	close         func() error
 }
 
@@ -162,6 +163,7 @@ func memoryStorage(db *memory.DB) storage {
 		users:         db,
 		notifications: db,
 		relay:         db.Relay,
+		ping:          func(context.Context) error { return nil },
 		close:         func() error { return nil },
 	}
 }
@@ -174,6 +176,7 @@ func postgresStorage(db *postgres.DB) storage {
 		users:         db,
 		notifications: db,
 		relay:         db.Relay,
+		ping:          db.Ping,
 		close:         db.Close,
 	}
 }
