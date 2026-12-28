@@ -37,15 +37,24 @@ Other names you may meet for the same things:
 | The server creates missing tables, but never changes one | Changing a table or a stored event means creating the example database again. A production system needs migrations |
 | The in-memory adapter checks that an email is unique before it inserts | Transactions run one at a time under a lock, so nothing can insert in between |
 | A duplicate user ID is a plain error, so the API answers 500 | It is a bug in the caller, not a business rule |
-| No limit on requests, also not for `POST /confirmation-mails`, which sends mail | A limit belongs in front of the server or in the controller. [What follows from that](#what-asking-for-a-new-mail-does-not-cover) |
+| Only `POST /confirmation-mails` has a limit on requests, and it is kept in memory | It is the endpoint that can send mail to anyone again and again. A public service needs limits on the others too, often in front of the server. [What this limit does not cover](#what-asking-for-a-new-mail-does-not-cover) |
 | Mail is printed to stdout, with the raw token | `adapter/mail` takes the place of a mail provider. It rejects addresses that end in `@invalid.example`, so that you can try that path |
 
 ### What asking for a new mail does not cover
 
-Anyone may call `POST /confirmation-mails` with any address. The domain refuses a new mail while the last token works, so normally an address gets at most one mail in five minutes. What remains open:
+Anyone may call `POST /confirmation-mails` with any address. The domain refuses a new mail while the last token works, so normally an address gets at most one mail in five minutes. The controller adds two limits, because a request does not change the user, and the domain would accept several before the first mail is sent:
 
-- **Many requests at once.** A request does not change the user. It leaves an event, and the token is only replaced when the event is delivered, up to a second later, or later still if mail is held up. Each request that arrives before that sends a mail of its own. This includes a request made before the first mail is sent. To allow only one, the user would have to store when they last asked, which needs a new column.
-- **Mail that nobody asked for.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Each new mail replaces the token before it. A stranger normally cannot replace a token that still works, but the mails of several requests at once do: only the newest one counts. The stranger never sees a token.
+- **Per address:** one request a minute, whoever asks. It counts unknown and confirmed addresses too, so a 429 does not show who is registered.
+- **Per client:** 10 requests at once, and then one every six seconds. A client is an IPv4 address or an IPv6 /64 network.
+
+What remains open:
+
+- **Several servers, or a restart.** Each server counts for itself and forgets its counts when it stops. So two requests at once to two servers can still send two mails. A firm limit would have to store when the user last asked, which needs a new column.
+- **Mail that is held up.** The token is only replaced when the event is delivered. If mail fails for an hour, a request every minute leaves up to 60 events, and each sends a mail afterwards. Only the token in the last one works.
+- **A proxy in front of the server.** All its clients then share one address, and one limit. The controller ignores `X-Forwarded-For`, because anyone can set it. Behind a proxy, set the limit per client there.
+- **Many clients.** Somebody with many IP addresses gets around the limit per client, but not the one per address.
+- **Refusals caused by others.** Somebody who keeps asking for an address can make its owner get a 429. The owner then still gets the mail, because the other request is accepted in their place. The 429 also shows that somebody asked for this address in the last minute.
+- **Mail that nobody asked for.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Each new mail replaces the token before it. A stranger cannot replace a token that still works, except in the first two cases above. The stranger never sees a token.
 - **Time.** The answer has the same status and body for every well-formed address, but only an accepted request writes to the database. The time to answer may therefore show that an address is registered and waiting. This was not measured.
 - **Registration tells anyway.** `POST /users` answers 409 "email is taken" for a registered address.
 - **A failing database.** The answer is then 500, for every address.

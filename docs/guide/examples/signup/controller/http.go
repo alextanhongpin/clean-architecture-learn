@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"example.com/book/signup/domain"
 	"example.com/book/signup/domain/accounts"
@@ -22,6 +23,12 @@ const (
 
 	defaultPageLimit = 50
 	maxPageLimit     = 100
+
+	// Limits for POST /confirmation-mails, because it can send mail to anyone.
+	mailsPerAddress       = 1
+	mailInterval          = time.Minute
+	mailRequestsPerClient = 10
+	mailRequestInterval   = 6 * time.Second
 )
 
 // Accounts is what the handlers need from the use case layer.
@@ -39,18 +46,20 @@ type Accounts interface {
 //	POST /confirmation-mails  ask for a new confirmation mail
 //	POST /confirmations       confirm an email
 func New(accounts Accounts, logger *slog.Logger) http.Handler {
-	h := &handler{accounts: accounts, logger: logger}
+	h := &handler{accounts: accounts, logger: logger, addresses: newLimiter(mailsPerAddress, mailInterval)}
+	clients := newLimiter(mailRequestsPerClient, mailRequestInterval)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users", handle(h, http.StatusCreated, h.register))
 	mux.HandleFunc("GET /users", h.listUsers)
-	mux.HandleFunc("POST /confirmation-mails", handle(h, http.StatusAccepted, h.requestConfirmation))
+	mux.HandleFunc("POST /confirmation-mails", h.limitClients(clients, handle(h, http.StatusAccepted, h.requestConfirmation)))
 	mux.HandleFunc("POST /confirmations", handle(h, http.StatusOK, h.confirmEmail))
 	return mux
 }
 
 type handler struct {
-	accounts Accounts
-	logger   *slog.Logger
+	accounts  Accounts
+	logger    *slog.Logger
+	addresses *limiter // Addresses that a confirmation mail was asked for.
 }
 
 type registerRequest struct {
@@ -94,9 +103,18 @@ type confirmationMailResponse struct {
 }
 
 // requestConfirmation gives the same answer for every well-formed address, so that
-// it does not reveal which ones are registered.
+// it does not reveal which ones are registered. For the same reason, the limit counts
+// every address, before the use case looks for a user.
 func (h *handler) requestConfirmation(ctx context.Context, r confirmationMailRequest) (confirmationMailResponse, error) {
-	err := h.accounts.RequestConfirmation(ctx, accounts.Email(r.Email))
+	email := accounts.Email(r.Email)
+	if err := email.Validate(); err != nil { // Keeps junk out of the limiter.
+		return confirmationMailResponse{}, err
+	}
+	// Most mail systems ignore case, so Ann@ and ann@ are one inbox.
+	if err := h.addresses.take(strings.ToLower(r.Email)); err != nil {
+		return confirmationMailResponse{}, err
+	}
+	err := h.accounts.RequestConfirmation(ctx, email)
 	switch {
 	case errors.Is(err, accounts.ErrUserNotFound),
 		errors.Is(err, accounts.ErrAlreadyConfirmed),
@@ -220,11 +238,15 @@ type errorResponse struct {
 	Fields problems `json:"fields,omitempty"`
 }
 
-// fail maps a domain error kind to a status. Unknown errors are logged and
-// hidden from the client.
+// fail maps a domain error kind, or a tooManyRequests, to a status. Unknown errors
+// are logged and hidden from the client.
 func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var status int
+	var tooMany tooManyRequests
 	switch {
+	case errors.As(err, &tooMany):
+		w.Header().Set("Retry-After", strconv.Itoa(tooMany.seconds()))
+		status = http.StatusTooManyRequests
 	case errors.Is(err, domain.ErrInvalid):
 		status = http.StatusUnprocessableEntity
 	case errors.Is(err, domain.ErrNotFound):

@@ -29,7 +29,7 @@ curl localhost:8080/confirmation-mails -d '{"email":"ann@example.com"}'
 # {"message":"if this address needs a new confirmation mail, it is on its way"}
 ```
 
-The answer is the same for every well-formed address, so that it does not show who is registered. No mail follows if the address is unknown or confirmed, or if its last token still works. [What this does not cover](docs/architecture.md#what-asking-for-a-new-mail-does-not-cover).
+The answer is the same for every well-formed address, so that it does not show who is registered. No mail follows if the address is unknown or confirmed, or if its last token still works. You can ask once a minute for the same address. A second request gets a 429. [What this does not cover](docs/architecture.md#what-asking-for-a-new-mail-does-not-cover).
 
 The list comes in pages of 50. Set `limit` (1 to 100) to change that. If `next` is not empty, pass it back to get the next page: `curl 'localhost:8080/users?limit=10&cursor=<next>'`.
 

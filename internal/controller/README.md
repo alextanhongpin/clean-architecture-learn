@@ -32,6 +32,7 @@ empty or a query parameter is malformed.
 | `domain.ErrNotFound` | 404 |
 | `domain.ErrConflict` | 409 |
 | `domain.ErrExpired` | 410 |
+| Too many requests to `POST /confirmation-mails`, with a `Retry-After` header in seconds | 429 |
 | Any other error | 500 `internal error` |
 
 ## Invariants
@@ -45,8 +46,15 @@ empty or a query parameter is malformed.
   errors are logged and hidden. `[http.go:handler.fail]`
 - `POST /confirmation-mails` answers 202 with the same body for every well-formed
   address, whether or not a mail follows, so that it does not show who is
-  registered. A malformed address gives a 422, and an unknown error a 500.
-  `[http.go:handler.requestConfirmation]`
+  registered. A malformed address gives a 422, too many requests a 429, and an
+  unknown error a 500. `[http.go:handler.requestConfirmation]`
+- `POST /confirmation-mails` allows one request a minute for an address, ignoring
+  case, and counts it before the use case runs, so that a 429 does not show who is
+  registered. `[http.go:handler.requestConfirmation]`
+- It allows a client 10 requests at once and then one every six seconds, counted
+  before the body is read. A client is the IPv4 address, or the IPv6 /64 network,
+  of the connection. `X-Forwarded-For` is ignored, so all clients behind a proxy
+  share one limit. `[limit.go:handler.limitClients]` `[limit.go:client]`
 - `GET /users` returns one page. `next` is the `cursor` for the next page, and
   is `""` on the last one. An empty list is `[]`, not `null`.
   `[http.go:handler.listUsers]`
@@ -64,6 +72,8 @@ empty or a query parameter is malformed.
 
 ## Side Effects
 
+- Keeps the counts for the limits in memory, for each handler that `New` returns.
+  They are lost when the process stops. `[limit.go:limiter]`
 - Changes state only through the `Accounts` implementation.
   `[http.go:handler.register]` `[http.go:handler.requestConfirmation]`
   `[http.go:handler.confirmEmail]`

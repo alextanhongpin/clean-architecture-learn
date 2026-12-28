@@ -100,7 +100,7 @@ adapter/
   postgres/                storage in a database
   memory/                  storage for tests, and for a first try
   mail/                    prints each mail, in place of a mail provider
-controller/                http.go: HTTP in and out
+controller/                http.go: HTTP in and out, limit.go: not too many requests
 cmd/server/                main.go: connects everything''',None),
 P('The line above each piece of code names its file in this tree. Three dots stand for lines that are left out. Two packages are called `accounts`. Where code needs both, `accounts` is the domain and `accountsuc` the use case.'),
 FIG(svg(660,440,g,'Import graph of the packages'),'Which package imports which. Adapters serve both features. The features never import each other. Outer packages may also import the domain directly, which is left out here.'),
@@ -299,8 +299,7 @@ FIG(svg(660,178,c,'Two errors on their way from Postgres to the client'),'An exp
 P('There are only four **kinds**, and every specific error wraps one. The controller looks at the kind, so a new error needs no change there. Chapter 20 has the one exception.'),
 T(['Kind','Example','Status'],[['`ErrInvalid`','`ErrEmailFormat`: email is malformed','422'],['`ErrNotFound`','`ErrUserNotFound`: no user has this token','404'],['`ErrConflict`','`ErrEmailTaken`: email is taken','409'],['`ErrExpired`','`ErrTokenExpired`: older than five minutes','410'],['none','Lost connection, or a bug','500']],widths=(22,60,18)),
 code('''	ErrEmailTaken       = fmt.Errorf("%w: email is taken", domain.ErrConflict)''',APP+'domain/accounts/errors.go'),
-code('''	switch {
-	case errors.Is(err, domain.ErrInvalid):
+code('''	case errors.Is(err, domain.ErrInvalid):
 		status = http.StatusUnprocessableEntity
 	case errors.Is(err, domain.ErrNotFound):
 		status = http.StatusNotFound
@@ -312,7 +311,7 @@ code('''	switch {
 		h.logger.ErrorContext(r.Context(), "request failed", "route", r.Pattern, "error", err)
 		h.respond(w, r, http.StatusInternalServerError, errorResponse{Error: "internal error"})
 		return
-	}''',APP+'controller/http.go','fail, the only place that knows status codes for errors'),
+	}''',APP+'controller/http.go','the switch in fail, the only place that turns errors into status codes'),
 '<h2>Exercise: a limit on names</h2>',
 P('Names longer than 100 characters must be refused. This is how a user is created today. What would you add, and which other files have to change? Decide before you read on.'),
 decl(APP+'domain/accounts/user.go','func NewUser'),
@@ -694,12 +693,13 @@ P('Notifications does not change at all. It already sends one mail per event, an
 ['Notifications, tables','Nothing','–']],widths=(22,42,36)),
 P('The rule is a small part of it. Most of the work is asking for the user in a new way, and answering carefully. The domain can be finished and tested before anything else exists. Steps 2 and 3 go together, because the use case tests run on the in-memory adapter.'),
 '<h2>What the feature does not promise</h2>',
-UL('**Anyone can ask.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Requests that arrive before the relay runs send a mail each, and each mail replaces the token before it. There is no limit on requests.',
+UL('**Anyone can ask.** A stranger who knows the address of an unconfirmed user can have a mail sent to it every five minutes. Each mail replaces the token before it.',
+'**The limit is per server.** The controller also limits requests, in `limit.go`: one a minute for an address, and 10 at once for a client. Whoever asks more often gets a 429. Each server counts for itself, in memory.',
 '**Registration still tells.** `POST /users` answers "email is taken" with a 409, so a stranger can ask there. The new endpoint does not make this worse, but it does not make the addresses secret either.',
 '**Time may tell.** A request that is accepted writes to the database, and the others do not. We compared the answers, not how long they take.',
 '**Old servers do not know the new event.** An old server that shares the database cannot read it, and its relay stops there. Update every server before the first request.'),
 WHATIF('The controller forgets `accounts.ErrAlreadyConfirmed` in its list.','a request for a confirmed user is answered with a 409, "email is already confirmed". A stranger can now find out who is registered. That is why the test compares the answers for all kinds of addresses.'),
-Q('The token has expired, and the user clicks the button twice within half a second. How many mails do they get, and which token works?','Two mails, if both requests arrive before the relay runs. The request does not change the user, so the rule allows both, and each leaves an event. Only the token in the second mail works. A script could ask hundreds of times in that second, so a public service also needs a limit on requests. To allow one mail only, the domain would have to store when it was last asked, and the table would need a new column.')))
+Q('The token has expired, and the user clicks the button twice within half a second. How many mails do they get, and which token works?','One mail, and its token works. The second click gets a 429 from the limit in the controller. The rule alone would allow both, because a request does not change the user: each would leave an event and send a mail, and only the token in the second would work. That still happens if the clicks reach two servers. To rule it out, the domain would have to store when it was last asked, and the table would need a new column.')))
 # ---------- 21
 def trip(y,head,parts,w):
     o=text(8,y,head,12.5,INK,'start',600); g=(644-len(parts)*w)/(len(parts)-1)

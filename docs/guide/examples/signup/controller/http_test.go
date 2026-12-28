@@ -44,7 +44,7 @@ func TestRoutes(t *testing.T) {
 		"token expired":   {"POST", "/confirmations", `{"token":"x"}`, accounts.ErrTokenExpired, 410, `{"error":"expired: confirmation token is older than 5m0s"}`},
 		"mail, no email":  {"POST", "/confirmation-mails", `{}`, nil, 400, `{"error":"invalid request","fields":{"email":"required"}}`},
 		"mail, malformed": {"POST", "/confirmation-mails", `{"email":"x"}`, accounts.ErrEmailFormat, 422, `{"error":"invalid: email is malformed"}`},
-		"mail, storage":   {"POST", "/confirmation-mails", `{"email":"x"}`, errors.New("down"), 500, `{"error":"internal error"}`},
+		"mail, storage":   {"POST", "/confirmation-mails", `{"email":"ann@example.com"}`, errors.New("down"), 500, `{"error":"internal error"}`},
 		"empty list":      {"GET", "/users", "", nil, 200, `{"users":[],"next":""}`},
 		"unknown cursor":  {"GET", "/users?cursor=x", "", accounts.ErrCursorUnknown, 422, `{"error":"invalid: cursor matches no user"}`},
 		"list fails":      {"GET", "/users", "", errors.New("down"), 500, `{"error":"internal error"}`},
