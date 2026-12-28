@@ -22,6 +22,14 @@ It returns one page: `{"users": [...], "next": "..."}`. `limit` sets the page si
 
 `POST /confirmation-mails` answers 202 with the same message for every well-formed address. The use case returns an error that says why no mail follows, such as `accounts.ErrUserNotFound`, and the handler hides it. Otherwise the answer would show a stranger who is registered. [What this does not cover](architecture.md#what-asking-for-a-new-mail-does-not-cover).
 
+## Limiting requests
+
+`POST /confirmation-mails` can send mail to anyone, so it has a limit per address and one per client. Too many requests get a 429 with a `Retry-After` header.
+
+- **Why here?** How often a client may ask is a matter of HTTP. The domain has its own rule, no new mail while the last token works, which also holds for other callers.
+- **Client first.** Middleware checks the client before the body is read. A refused client does not use up the request of an address.
+- **Before the use case.** The limit per address counts every address, also unknown ones. If only registered addresses could get a 429, it would show who is registered.
+
 ## Request types
 
 - Keep them, and their JSON tags, unexported in this package.

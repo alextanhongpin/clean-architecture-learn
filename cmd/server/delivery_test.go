@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -137,10 +138,11 @@ func TestNewMailAfterTokenExpired(t *testing.T) {
 }
 
 func testNewMail(t *testing.T, a *app, expireToken func()) {
-	api := controller.New(a.Account, a.logger)
-	// ask checks that a stranger gets the same answer each time.
+	// ask checks that a stranger gets the same answer each time. Its limits start
+	// from zero, because with Postgres the clock of the test is real.
 	ask := func(email string) {
 		t.Helper()
+		api := controller.New(a.Account, a.logger)
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/confirmation-mails", strings.NewReader(`{"email":"`+email+`"}`)))
 		const want = `{"message":"if this address needs a new confirmation mail, it is on its way"}` + "\n"
@@ -190,6 +192,42 @@ func testNewMail(t *testing.T, a *app, expireToken func()) {
 
 	ask("ann@example.com")
 	noMail("a confirmed user")
+}
+
+// Without the limit, each request that arrives before the relay runs sends a mail.
+func TestRequestsAtOnceSendOneMail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newApp(nil)
+		a.register(t, "ann@example.com")
+		if err := a.store.relay(t.Context(), a.deliver); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(accounts.ConfirmWithin + time.Second)
+		a.mail.Reset()
+
+		api := controller.New(a.Account, a.logger)
+		var accepted atomic.Int32
+		var wg sync.WaitGroup
+		for range 5 {
+			wg.Go(func() {
+				w := httptest.NewRecorder()
+				api.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/confirmation-mails", strings.NewReader(`{"email":"ann@example.com"}`)))
+				if w.Code == http.StatusAccepted {
+					accepted.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if got := accepted.Load(); got != 1 {
+			t.Errorf("%d of 5 requests were accepted, want 1", got)
+		}
+		if err := a.store.relay(t.Context(), a.deliver); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.ConfirmEmail(t.Context(), a.onlyMail(t)); err != nil {
+			t.Errorf("the token in the mail does not work: %v", err)
+		}
+	})
 }
 
 func TestRejectedAddressDoesNotBlock(t *testing.T) {
