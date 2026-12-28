@@ -12,6 +12,7 @@ The storage adapter for a Postgres database. It serves both features, and implem
 
 - `Open(ctx, databaseURL) (*DB, error)`: connects and creates missing tables. `[postgres.go:Open]` `[schema.sql:users]`
 - `DB`: a pool of connections, safe for concurrent use. `[postgres.go:DB]`
+  - `Ping(ctx) error`: returns an error if the database cannot be reached. `[postgres.go:DB.Ping]`
   - `Close() error`: closes all connections. `[postgres.go:DB.Close]`
   - `InTx(ctx, fn) error`: runs `fn` in a transaction, and again after a version conflict. `[postgres.go:DB.InTx]`
   - `ListUsers(ctx, after, limit) (accountsuc.UserPage, error)`: returns one page of users; implements `accountsuc.UserLister`. `[accounts.go:DB.ListUsers]`

@@ -29,6 +29,8 @@ const (
 	mailInterval          = time.Minute
 	mailRequestsPerClient = 10
 	mailRequestInterval   = 6 * time.Second
+
+	readyTimeout = 2 * time.Second
 )
 
 // Accounts is what the handlers need from the use case layer.
@@ -45,7 +47,11 @@ type Accounts interface {
 //	GET  /users               list users in pages (?limit=, ?cursor=)
 //	POST /confirmation-mails  ask for a new confirmation mail
 //	POST /confirmations       confirm an email
-func New(accounts Accounts, logger *slog.Logger) http.Handler {
+//	GET  /livez               200 while the process runs
+//	GET  /readyz              200 if it can serve requests, or 503
+//
+// ready returns an error when something that every request needs is unavailable.
+func New(accounts Accounts, ready func(context.Context) error, logger *slog.Logger) http.Handler {
 	h := &handler{accounts: accounts, logger: logger, addresses: newLimiter(mailsPerAddress, mailInterval)}
 	clients := newLimiter(mailRequestsPerClient, mailRequestInterval)
 	mux := http.NewServeMux()
@@ -53,6 +59,8 @@ func New(accounts Accounts, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /users", h.listUsers)
 	mux.HandleFunc("POST /confirmation-mails", h.limitClients(clients, handle(h, http.StatusAccepted, h.requestConfirmation)))
 	mux.HandleFunc("POST /confirmations", handle(h, http.StatusOK, h.confirmEmail))
+	mux.HandleFunc("GET /livez", h.live)
+	mux.HandleFunc("GET /readyz", h.ready(ready))
 	return mux
 }
 

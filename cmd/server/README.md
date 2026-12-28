@@ -21,7 +21,7 @@ lost when the process stops.
 - The database URL and its password are never logged. `[main.go:config]`
 - Shutdown waits up to 10 seconds in total for open requests and the relay, and only then closes the database. If they take longer, the server exits with an error. `[main.go:run]`
 - Shutdown cancels a delivery that is running. Undelivered events stay in Postgres for the next start, and are lost in memory. If the mail was already sent but its result was not recorded, the next start sends a second one. `[main.go:run]`
-- Request headers must arrive within 5 seconds. `[main.go:run]`
+- Request headers must arrive within 5 seconds, and the whole request within 10. A connection without a request is closed after 10 seconds. `[main.go:readTimeout]`
 - The handler from `connect` must cover every `accounts.Event`; an unknown event returns an error and stays at the head of the outbox, blocking later events. `UserRegistered` and `ConfirmationRequested` each send one mail, and `EmailConfirmed` is accepted and does nothing. `[main.go:connect]`
 - An event that fails is tried again about a second later. Until it succeeds, all later events wait. `[main.go:relay]`
 - Each delivery gets 10 seconds. This works only if the mail adapter stops when the context ends. `[main.go:deliveryTimeout]`
@@ -29,7 +29,7 @@ lost when the process stops.
 - Both features, the user list and the relay must share one database, which `storage` holds. Otherwise events are never delivered and lists stay empty. `[main.go:storage]`
 - `listening` is logged only after the port is open, with the actual address. If the port cannot be opened, the server exits without logging it. `[main.go:run]`
 - A second Ctrl+C during shutdown does nothing. `[main.go:main]`
-- There is no TLS, authentication, or time limit on reading a request body or writing a response. Keep `ADDR` on localhost. `[main.go:run]`
+- There is no TLS, authentication, or time limit on handling a request or writing its response. Keep `ADDR` on localhost. `[main.go:run]`
 
 ## Side Effects
 - Listens for HTTP connections on `ADDR`. `[main.go:run]`

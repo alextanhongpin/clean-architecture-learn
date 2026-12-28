@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
+	"github.com/alextanhongpin/clean-architecture-learn/internal/controller"
 )
 
 // runAsServer is the environment variable that turns the test binary into the
@@ -127,6 +129,27 @@ func (p *process) kill(t *testing.T) (mail string) {
 		t.Fatal(err)
 	}
 	return string(rest)
+}
+
+func TestReadyFollowsDatabase(t *testing.T) {
+	db, err := openStorage(t.Context(), pgtest.Schema(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := controller.New(nil, db.ping, slog.New(slog.DiscardHandler))
+	check := func(want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
+		if w.Code != want {
+			t.Errorf("GET /readyz = %d, want %d", w.Code, want)
+		}
+	}
+	check(http.StatusOK)
+	if err := db.close(); err != nil {
+		t.Fatal(err)
+	}
+	check(http.StatusServiceUnavailable)
 }
 
 // Shutdown must not close the database under a request or a delivery that is

@@ -101,3 +101,7 @@ Each code directory has a README that lists its interface, invariants and side e
 | [References](docs/references.md) | Further reading |
 
 Use a pattern when you have the problem it solves. Start simple, and add a layer when the rules need one.
+
+## License
+
+[Apache License 2.0](LICENSE)

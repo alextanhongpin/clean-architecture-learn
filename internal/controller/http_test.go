@@ -51,7 +51,7 @@ func TestRoutes(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			h := controller.New(stub{tt.err}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			h := controller.New(stub{tt.err}, ready, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(tt.body)))
 			if got := strings.TrimSpace(w.Body.String()); w.Code != tt.status || got != tt.want {
@@ -74,7 +74,7 @@ func TestConfirmationMailAnswersAreTheSame(t *testing.T) {
 		"token still valid": accounts.ErrTokenStillValid,
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := controller.New(stub{err}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			h := controller.New(stub{err}, ready, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/confirmation-mails", strings.NewReader(`{"email":"ann@example.com"}`)))
 			if got := strings.TrimSpace(w.Body.String()); w.Code != 202 || got != want {
@@ -102,7 +102,7 @@ func (l *lister) ListUsers(_ context.Context, after accounts.UserID, limit int) 
 func getUsers(t *testing.T, l *lister, query string) (status int, body string) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	h := controller.New(l, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := controller.New(l, ready, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/users"+query, nil))
 	return w.Code, strings.TrimSpace(w.Body.String())
 }

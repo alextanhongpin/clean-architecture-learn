@@ -142,7 +142,7 @@ func testNewMail(t *testing.T, a *app, expireToken func()) {
 	// from zero, because with Postgres the clock of the test is real.
 	ask := func(email string) {
 		t.Helper()
-		api := controller.New(a.Account, a.logger)
+		api := controller.New(a.Account, a.store.ping, a.logger)
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/confirmation-mails", strings.NewReader(`{"email":"`+email+`"}`)))
 		const want = `{"message":"if this address needs a new confirmation mail, it is on its way"}` + "\n"
@@ -205,7 +205,7 @@ func TestRequestsAtOnceSendOneMail(t *testing.T) {
 		time.Sleep(accounts.ConfirmWithin + time.Second)
 		a.mail.Reset()
 
-		api := controller.New(a.Account, a.logger)
+		api := controller.New(a.Account, a.store.ping, a.logger)
 		var accepted atomic.Int32
 		var wg sync.WaitGroup
 		for range 5 {

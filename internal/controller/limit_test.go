@@ -20,7 +20,7 @@ import (
 type limited struct{ http.Handler }
 
 func newLimited(err error) limited {
-	return limited{controller.New(stub{err}, slog.New(slog.NewTextHandler(io.Discard, nil)))}
+	return limited{controller.New(stub{err}, ready, slog.New(slog.NewTextHandler(io.Discard, nil)))}
 }
 
 func (h limited) ask(t *testing.T, client, email string) *httptest.ResponseRecorder {

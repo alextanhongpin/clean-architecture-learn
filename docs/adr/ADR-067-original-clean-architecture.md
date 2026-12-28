@@ -30,7 +30,9 @@ Not chosen:
 
 ## Consequences
 
-The import test does not check three of these choices. A use case could return a `User`, a list could skip the use case, and a feature could call another through a function from `cmd/`. Reviews have to catch that.
+`TestUseCasesKeepAggregates` in `internal` fails if a use case returns an aggregate or its state. It recognises an aggregate by its `State` method ([ADR 055](ADR-055-aggregates.md)), and does not look at interfaces or `any`.
+
+No test checks two of these choices. A list could skip the use case, and a feature could call another through a function from `cmd/`. Reviews have to catch that.
 
 A change to a domain value or error can reach the controller.
 

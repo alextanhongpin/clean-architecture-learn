@@ -31,15 +31,19 @@ const (
 	// deliveryTimeout limits one delivery, so that a mail system that hangs does
 	// not stop the relay forever.
 	deliveryTimeout = 10 * time.Second
+	// readTimeout limits how long a request may take to arrive, and how long a
+	// connection may stay open without one.
+	readTimeout = 10 * time.Second
 	// stopTimeout limits how long shutdown waits for requests and the relay.
 	stopTimeout = 10 * time.Second
 )
 
 // config is what run needs from outside.
 type config struct {
-	addr        string    // localhost:8080 if empty.
-	databaseURL string    // Holds a password, so never log it. Empty means memory.
-	mailOut     io.Writer // Where outgoing mail is printed.
+	addr        string        // localhost:8080 if empty.
+	databaseURL string        // Holds a password, so never log it. Empty means memory.
+	mailOut     io.Writer     // Where outgoing mail is printed.
+	readTimeout time.Duration // readTimeout if zero.
 }
 
 // handler handles one event from the outbox. It is an alias, so that the Relay
@@ -63,6 +67,9 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	if cfg.addr == "" {
 		cfg.addr = "localhost:8080"
 	}
+	if cfg.readTimeout == 0 {
+		cfg.readTimeout = readTimeout
+	}
 
 	store, err := openStorage(ctx, cfg.databaseURL)
 	if err != nil {
@@ -71,8 +78,9 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	account, deliver := connect(store, mail.New(cfg.mailOut), logger)
 
 	srv := &http.Server{
-		Handler:           controller.New(account, logger),
+		Handler:           controller.New(account, store.ping, logger),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       cfg.readTimeout, // Also the limit for idle connections.
 	}
 
 	// Open the port before logging, so that "listening" is true and a taken port
@@ -125,6 +133,7 @@ type storage struct {
 	users         accountsuc.UserLister
 	notifications notificationsuc.Store
 	relay         func(context.Context, handler) error
+	ping          func(context.Context) error // Whether the storage can be reached.
 	close         func() error
 }
 
@@ -154,6 +163,7 @@ func memoryStorage(db *memory.DB) storage {
 		users:         db,
 		notifications: db,
 		relay:         db.Relay,
+		ping:          func(context.Context) error { return nil },
 		close:         func() error { return nil },
 	}
 }
@@ -166,6 +176,7 @@ func postgresStorage(db *postgres.DB) storage {
 		users:         db,
 		notifications: db,
 		relay:         db.Relay,
+		ping:          db.Ping,
 		close:         db.Close,
 	}
 }

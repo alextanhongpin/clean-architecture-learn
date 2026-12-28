@@ -80,6 +80,14 @@ func Open(ctx context.Context, databaseURL string) (*DB, error) {
 	return &DB{pool}, nil
 }
 
+// Ping returns an error if the database cannot be reached.
+func (db *DB) Ping(ctx context.Context) error {
+	if err := db.pool.PingContext(ctx); err != nil {
+		return fmt.Errorf("postgres: ping: %w", err)
+	}
+	return nil
+}
+
 // Close closes all connections.
 func (db *DB) Close() error { return db.pool.Close() }
 
