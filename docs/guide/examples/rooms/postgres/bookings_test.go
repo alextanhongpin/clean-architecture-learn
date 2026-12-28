@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/rooms"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/rooms/postgres"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/rooms/usecase"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
+	"example.com/book/pgtest"
+	"example.com/book/rooms"
+	"example.com/book/rooms/postgres"
+	"example.com/book/rooms/usecase"
 )
 
 func TestBookingsMustNotOverlap(t *testing.T) {

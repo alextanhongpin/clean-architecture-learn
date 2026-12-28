@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/returns"
+	"example.com/book/returns"
 )
 
 func TestReturn(t *testing.T) {

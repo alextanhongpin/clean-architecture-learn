@@ -10,10 +10,10 @@ import (
 
 	"github.com/lib/pq"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/wallets"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/wallets/postgres"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/wallets/usecase"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
+	"example.com/book/pgtest"
+	"example.com/book/wallets"
+	"example.com/book/wallets/postgres"
+	"example.com/book/wallets/usecase"
 )
 
 func TestTransferSavesBothOrNeither(t *testing.T) {

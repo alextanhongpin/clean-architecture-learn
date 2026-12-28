@@ -2,22 +2,21 @@
 package orders
 
 import (
+	"errors"
 	"fmt"
 	"slices"
-
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
 )
 
 // MaxItems is how many items one order may hold, over all its lines.
 const MaxItems = 10
 
 var (
-	ErrPrice        = fmt.Errorf("%w: price is malformed", domain.ErrInvalid)
-	ErrCurrency     = fmt.Errorf("%w: all prices must use one currency", domain.ErrInvalid)
-	ErrQuantity     = fmt.Errorf("%w: quantity must be at least 1", domain.ErrInvalid)
-	ErrTooManyItems = fmt.Errorf("%w: an order holds at most %d items", domain.ErrInvalid, MaxItems)
-	ErrEmpty        = fmt.Errorf("%w: order has no lines", domain.ErrInvalid)
-	ErrPlaced       = fmt.Errorf("%w: order is already placed", domain.ErrConflict)
+	ErrPrice        = errors.New("price is malformed")
+	ErrCurrency     = errors.New("all prices must use one currency")
+	ErrQuantity     = errors.New("quantity must be at least 1")
+	ErrTooManyItems = fmt.Errorf("an order holds at most %d items", MaxItems)
+	ErrEmpty        = errors.New("order has no lines")
+	ErrPlaced       = errors.New("order is already placed")
 )
 
 // Order is an aggregate root: the only way to its lines.

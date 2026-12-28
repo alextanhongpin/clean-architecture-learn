@@ -6,8 +6,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/payments"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/payments/usecase"
+	"example.com/book/payments"
+	"example.com/book/payments/usecase"
 )
 
 var _ usecase.Store = (*DB)(nil)

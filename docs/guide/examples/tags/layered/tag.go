@@ -5,7 +5,7 @@ package layered
 import (
 	"fmt"
 
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"example.com/book/domain"
 )
 
 var ErrTagNotFound = fmt.Errorf("%w: tag", domain.ErrNotFound)

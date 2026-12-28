@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/returns/before"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/returns/controller"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/returns/postgres"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/returns/usecase"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/adapter/postgres/pgtest"
+	"example.com/book/pgtest"
+	"example.com/book/returns/before"
+	"example.com/book/returns/controller"
+	"example.com/book/returns/postgres"
+	"example.com/book/returns/usecase"
 )
 
 // Splitting the handler must not change what a client sees.

@@ -15,7 +15,8 @@ text = subprocess.run(['pdftotext', '-layout', 'build/guide.pdf', '-'], capture_
 pages = {}
 for n, page in enumerate(text.split('\f'), 1):
     m = re.match(r'\s*(\d+)\. \S', page)
-    if m and n > 1:
+    # The next chapter only: a numbered heading can also start a page.
+    if m and n > 1 and int(m[1]) == len(pages) + 1:
         pages[m[1]] = n
 json.dump(pages, open('build/pages.json', 'w'))
 P

@@ -7,8 +7,8 @@ import (
 	_ "embed"
 	"fmt"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/wallets"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/wallets/usecase"
+	"example.com/book/wallets"
+	"example.com/book/wallets/usecase"
 )
 
 var _ usecase.WalletStore = (*Tx)(nil)

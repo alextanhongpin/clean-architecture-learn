@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/tags/layered"
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"example.com/book/domain"
+	"example.com/book/tags/layered"
 )
 
 // Tags is what the handlers need from the use case layer.

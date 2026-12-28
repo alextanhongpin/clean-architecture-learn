@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/alextanhongpin/clean-architecture-learn/internal/domain"
+	"example.com/book/domain"
 )
 
 // Returns is what the handler needs from the use case layer.

@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/rooms"
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/rooms/usecase"
+	"example.com/book/rooms"
+	"example.com/book/rooms/usecase"
 )
 
 var _ usecase.Store = (*DB)(nil)

@@ -4,7 +4,7 @@ package usecase
 import (
 	"context"
 
-	"github.com/alextanhongpin/clean-architecture-learn/docs/guide/examples/tags/layered"
+	"example.com/book/tags/layered"
 )
 
 // Store keeps tags.
