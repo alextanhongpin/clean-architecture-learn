@@ -22,6 +22,8 @@ Every layer may also import the standard library. Inside the domain and use case
 
 Packages with no business meaning sit outside the layers and import none of them. Examples are `internal/sync/once` and helpers for sets, date ranges or string case. Put them under `internal/types` or `internal/sync`; see the [naming rules](golang-library-patterns.md#package-naming-conventions).
 
+[ADR 067](adr/ADR-067-original-clean-architecture.md) lists where this differs from the original clean architecture, and why.
+
 Other names you may meet for the same things:
 
 - **Port**: an interface that a layer depends on.
