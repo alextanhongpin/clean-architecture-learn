@@ -7,14 +7,14 @@ the directory itself is the domain package, and its subdirectories are the other
 
 | Chapter | Directory | Shows |
 | --- | --- | --- |
-| 1 to 13, 20 | `signup` | A program that registers users and confirms their email address |
-| 14 | `returns` | One feature twice: in one HTTP handler (`before`) and in layers |
-| 15, 22 | `orders` | An aggregate with lines, and a money type. Domain only |
-| 16 | `wallets` | A rule across two aggregates, and row locks |
-| 17 | `rooms` | Bookings that must not overlap, decided by a constraint |
-| 18 | `payments` | A call to an outside provider, with an idempotency key |
-| 19 | `signup/cmd/importusers` | A second command for `signup`, which registers users from a CSV file |
-| 21 | `tags` | An admin screen as a transaction script (`script`) and in layers (`layered`) |
+| 1 to 15, 22 | `signup` | A program that registers users and confirms their email address |
+| 16 | `returns` | One feature twice: in one HTTP handler (`before`) and in layers |
+| 17, 24 | `orders` | An aggregate with lines, and a money type. Domain only |
+| 18 | `wallets` | A rule across two aggregates, and row locks |
+| 19 | `rooms` | Bookings that must not overlap, decided by a constraint |
+| 20 | `payments` | A call to an outside provider, with an idempotency key |
+| 21 | `signup/cmd/importusers` | A second command for `signup`, which registers users from a CSV file |
+| 23 | `tags` | An admin screen as a transaction script (`script`) and in layers (`layered`) |
 
 `domain` holds the error kinds that part 2 shares, and `pgtest` helps tests that need Postgres.
 
@@ -26,7 +26,7 @@ Run these in this directory:
 ## Invariants
 - Imports point inwards. A new package must be added to `allowed`. `[dependency_test.go:allowed]` `[signup/dependency_test.go:allowed]`
 - The book quotes these files. After a change, run `../make.sh`, which stops if a quote no longer matches.
-- `orders` imports only the standard library, because chapter 22 prints it for the reader to run. `[dependency_test.go:allowed]`
+- `orders` imports only the standard library, because chapter 24 prints it for the reader to run. `[dependency_test.go:allowed]`
 
 ## Verification
 - Run `go test ./...` in this directory. Tests that need Postgres are skipped unless `TEST_DATABASE_URL` is set. `make test-postgres` in the root of the repository runs them all.
